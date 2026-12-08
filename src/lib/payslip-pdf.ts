@@ -66,12 +66,14 @@ export async function renderPayslipPdf(p: Payslip, run: PayrollRun) {
     ["Basic", p.basic],
     ["House Rent Allowance", p.hra],
     ["Special Allowance", p.special],
+    ...(p.incentive > 0 ? [["Bonus / Incentive", p.incentive] as [string, number]] : []),
   ];
   const deductions: [string, number][] = [
     ["Provident Fund", p.pfEmployee],
     ["ESI", p.esiEmployee],
     ["Professional Tax", p.pt],
     ["Income Tax (TDS)", p.tds],
+    ["Advance / Other Recovery", p.recovery],
   ].filter(([, v]) => (v as number) > 0) as [string, number][];
 
   y -= 20;
@@ -103,6 +105,11 @@ export async function renderPayslipPdf(p: Payslip, run: PayrollRun) {
   right(num(p.totalDeductions), R, y, { b: true });
   y -= 10;
   rule(y);
+  if (p.reimbursement > 0) {
+    y -= 16;
+    text("Reimbursement (not taxed)", L, y);
+    right(num(p.reimbursement), mid - 20, y);
+  }
 
   y -= 34;
   page.drawRectangle({ x: L, y: y - 12, width: R - L, height: 40, color: rgb(0.94, 0.98, 0.97) });

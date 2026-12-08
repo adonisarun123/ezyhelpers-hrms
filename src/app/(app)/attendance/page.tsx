@@ -20,6 +20,9 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
   const cal = await calendarContext(date, date);
   const leaves = await approvedLeaveDays(ids, date, date, cal.weeklyOff, cal.holidays);
   const marks = await attendanceMarks(ids, date, date);
+  const times = new Map((await db.select().from(schema.attendance).where(eq(schema.attendance.date, date)))
+    .filter((a) => a.checkInAt).map((a) => [a.employeeId, a]));
+  const t = (d: Date | null) => d ? d.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" }) : "—";
   const holiday = cal.holidayNames.get(date);
   const weeklyOff = cal.weeklyOff.includes(weekday(date));
   const month = date.slice(0, 7);
@@ -29,7 +32,7 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Attendance</h1>
-          <p className="text-sm text-slate-500">Unmarked working days count as present. Approved leave fills in automatically.</p>
+          <p className="text-sm text-slate-500">Unmarked working days count as present. Approved leave and staff check-ins fill in automatically.</p>
         </div>
         <Link className="btn-secondary" href={`/attendance/month?month=${month}`}>Monthly summary</Link>
       </div>
@@ -53,9 +56,9 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
       <form action={saveDay.bind(null, date)} className="space-y-3">
         <div className="card overflow-x-auto">
           <table className="table">
-            <thead><tr><th>Employee</th><th>Category</th><th>Status</th></tr></thead>
+            <thead><tr><th>Employee</th><th>Category</th><th>Status</th><th>Self check-in</th></tr></thead>
             <tbody>
-              {staff.length === 0 && <tr><td colSpan={3} className="py-8 text-center text-slate-500">No active staff on this date.</td></tr>}
+              {staff.length === 0 && <tr><td colSpan={4} className="py-8 text-center text-slate-500">No active staff on this date.</td></tr>}
               {staff.map((e) => {
                 const leave = leaves.get(e.id)?.get(date);
                 const mark = marks.get(e.id)?.get(date) ?? "";
@@ -76,6 +79,9 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
                           <option value="half_day">Half day</option>
                         </select>
                       )}
+                    </td>
+                    <td className="text-sm text-slate-600">
+                      {times.get(e.id) ? <>In {t(times.get(e.id)!.checkInAt)} · Out {t(times.get(e.id)!.checkOutAt)}</> : <span className="text-slate-400">—</span>}
                     </td>
                   </tr>
                 );

@@ -1,4 +1,5 @@
 "use server";
+import { audit } from "@/lib/audit";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -52,6 +53,8 @@ export async function applyLeave(fd: FormData) {
     decidedBy: approveNow ? session.userId : null,
     decidedAt: approveNow ? new Date() : null,
   });
+  await audit(approveNow ? "approve" : "create", "leave", employee.empCode,
+    `${approveNow ? "Recorded and approved" : "Requested"} ${days} day(s) of ${type.name} for ${employee.name} (${from} to ${to})`);
   revalidatePath(path);
   back(path, approveNow ? "ok=Leave+recorded+and+approved" : "ok=Leave+requested");
 }
@@ -66,6 +69,7 @@ export async function decideLeave(id: number, approve: boolean) {
   await db.update(schema.leaveRequests)
     .set({ status: approve ? "approved" : "rejected", decidedBy: session.userId, decidedAt: new Date() })
     .where(and(eq(schema.leaveRequests.id, id), eq(schema.leaveRequests.status, "pending")));
+  await audit(approve ? "approve" : "reject", "leave", id, `${approve ? "Approved" : "Rejected"} leave request #${id} (${req.fromDate} to ${req.toDate})`);
   revalidatePath("/leave");
   back("/leave", approve ? "ok=Approved" : "ok=Rejected");
 }
@@ -81,6 +85,7 @@ export async function cancelLeave(id: number) {
   if (!allowed) back(path, "error=This+request+cannot+be+cancelled");
   await db.update(schema.leaveRequests).set({ status: "cancelled", decidedBy: session.userId, decidedAt: new Date() })
     .where(eq(schema.leaveRequests.id, id));
+  await audit("cancel", "leave", id, `Cancelled leave request #${id} (${req.fromDate} to ${req.toDate})`);
   revalidatePath(path);
   back(path, "ok=Leave+cancelled");
 }

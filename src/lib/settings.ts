@@ -34,6 +34,18 @@ export async function getTaxYear(fyStart: number): Promise<TaxYearRules | null> 
     cessRate: t.cessPct / 100,
     surchargeThreshold: t.surchargeThreshold,
     slabs: t.slabs.map((s) => ({ upTo: s.upTo, rate: s.ratePct / 100 })),
+    oldRegime: t.oldRegime ? {
+      standardDeduction: t.oldRegime.standardDeduction,
+      slabs: t.oldRegime.slabs.map((s) => ({ upTo: s.upTo, rate: s.ratePct / 100 })),
+      rebateIncomeLimit: t.oldRegime.rebateIncomeLimit,
+      rebateMax: t.oldRegime.rebateMax,
+      cap80c: t.oldRegime.cap80c,
+      cap80d: t.oldRegime.cap80d,
+      capHomeLoanInterest: t.oldRegime.capHomeLoanInterest,
+      cap80ccd1b: t.oldRegime.cap80ccd1b,
+      hraMetroRate: t.oldRegime.hraMetroPct / 100,
+      hraOtherRate: t.oldRegime.hraOtherPct / 100,
+    } : null,
   };
 }
 

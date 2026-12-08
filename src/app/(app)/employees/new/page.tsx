@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { PageHeader } from "@/components/page-header";
 import { Flash } from "@/components/flash";
 import { EmployeeForm } from "@/components/employee-form";
 import { requireAdmin } from "@/lib/auth";
@@ -8,7 +10,8 @@ export default async function NewEmployee({ searchParams }: PageProps<"/employee
   const { error } = await searchParams;
   return (
     <div>
-      <h1 className="mb-6 text-2xl font-semibold">Add employee</h1>
+      <PageHeader back={{ href: "/employees", label: "Employees" }} title="Add employee"
+        subtitle={<>Adding several people? <Link className="text-brand-700 underline" href="/employees/import">Import them from Excel</Link> instead.</>} />
       <Flash error={error} />
       <EmployeeForm action={createEmployee} submitLabel="Add employee" />
     </div>

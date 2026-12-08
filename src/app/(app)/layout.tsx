@@ -11,19 +11,23 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   if (admin) {
     const pending = (await db.select({ id: schema.leaveRequests.id }).from(schema.leaveRequests)
       .where(eq(schema.leaveRequests.status, "pending"))).length;
+    const pendingTax = (await db.select({ id: schema.taxDeclarations.id }).from(schema.taxDeclarations)
+      .where(eq(schema.taxDeclarations.status, "submitted"))).length;
     items = [
       { href: "/", label: "Dashboard", icon: "home" },
       { href: "/employees", label: "Employees", icon: "users" },
       { href: "/attendance", label: "Attendance", icon: "calendar" },
       { href: "/leave", label: "Leave", icon: "plane", badge: pending },
       { href: "/payroll", label: "Payroll", icon: "wallet" },
+      { href: "/tax", label: "Income tax", icon: "doc", badge: pendingTax },
       { href: "/hiring", label: "Hiring", icon: "briefcase" },
       { href: "/settings", label: "Settings", icon: "cog" },
     ];
   } else {
     items = [
-      { href: "/me", label: "My payslips", icon: "doc" },
+      { href: "/me", label: "Home", icon: "home" },
       { href: "/me/leave", label: "My leave", icon: "plane" },
+      { href: "/me/tax", label: "My tax", icon: "doc" },
     ];
   }
   return (
