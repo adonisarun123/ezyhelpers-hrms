@@ -29,7 +29,10 @@ export default async function Employees({ searchParams }: PageProps<"/employees"
       <PageHeader
         title="Employees"
         subtitle={`${list.length} of ${all.length} shown`}
-        actions={<Link href="/employees/new" className="btn"><PlusIcon className="h-4 w-4" /> Add employee</Link>}
+        actions={<>
+          <Link href="/employees/import" className="btn-secondary">Import from Excel</Link>
+          <Link href="/employees/new" className="btn"><PlusIcon className="h-4 w-4" /> Add employee</Link>
+        </>}
       />
       <form className="card mb-4 grid gap-3 p-4 sm:grid-cols-[1fr_auto_auto_auto_auto]">
         <div className="relative">

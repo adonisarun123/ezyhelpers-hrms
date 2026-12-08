@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
-import { calculateRun, createRun, deleteDraftRun, finalizeRun } from "@/lib/payroll/service";
+import { calculateRun, createRun, deleteDraftRun, finalizeRun, type MonthInput } from "@/lib/payroll/service";
 
 export async function createRunAction(fd: FormData) {
   await requireAdmin();
@@ -13,21 +13,32 @@ export async function createRunAction(fd: FormData) {
   redirect(`/payroll/${run.id}`);
 }
 
+const money = (v: FormDataEntryValue) => Math.max(0, Math.round(Number(String(v).replace(/[,\s₹]/g, "")) || 0));
+
+/** Saves what HR entered for the month (unpaid days and one-off amounts) and recalculates. */
 export async function recalculateAction(runId: number, fd: FormData) {
   await requireAdmin();
-  const lop: Record<number, number> = {};
+  const inputs: Record<number, MonthInput> = {};
+  const at = (id: number) => (inputs[id] ??= {});
   for (const [k, v] of fd.entries()) {
-    if (k.startsWith("lop_")) lop[Number(k.slice(4))] = Math.max(0, Math.round((Number(v) || 0) * 2) / 2);
+    const [kind, raw] = k.split("_");
+    const id = Number(raw);
+    if (!Number.isInteger(id)) continue;
+    if (kind === "lop") at(id).lop = Math.max(0, Math.round((Number(v) || 0) * 2) / 2);
+    else if (kind === "inc") at(id).incentive = money(v);
+    else if (kind === "rei") at(id).reimbursement = money(v);
+    else if (kind === "rec") at(id).recovery = money(v);
+    else if (kind === "note") at(id).note = String(v).trim().slice(0, 200);
   }
   let msg: string;
   try {
-    const r = await calculateRun(runId, lop);
-    msg = r.errors.length ? "error=Some+payslips+could+not+be+calculated.+See+notes+below." : "ok=Recalculated";
+    const r = await calculateRun(runId, inputs);
+    msg = r.errors.length ? "error=Some+payslips+could+not+be+calculated.+See+the+notes+below." : "ok=Saved.+Payslips+are+updated.";
   } catch (e) {
     msg = `error=${encodeURIComponent((e as Error).message)}`;
   }
   revalidatePath(`/payroll/${runId}`);
-  redirect(`/payroll/${runId}?${msg}`);
+  redirect(`/payroll/${runId}?${msg}#review`);
 }
 
 export async function finalizeAction(runId: number) {
@@ -49,7 +60,7 @@ export async function loadAttendanceLopAction(runId: number) {
   let msg: string;
   try {
     const r = await calculateRun(runId, {}, { fromAttendance: true });
-    msg = r.errors.length ? "error=Some+payslips+could+not+be+calculated.+See+notes+below." : "ok=Loss-of-pay+days+loaded+from+attendance+and+leave";
+    msg = r.errors.length ? "error=Some+payslips+could+not+be+calculated.+See+notes+below." : "ok=Unpaid+days+reloaded+from+attendance+and+leave";
   } catch (e) {
     msg = `error=${encodeURIComponent((e as Error).message)}`;
   }

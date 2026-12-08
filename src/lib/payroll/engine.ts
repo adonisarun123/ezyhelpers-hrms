@@ -30,6 +30,17 @@ export type PeriodInput = {
   month: number;
   /** Loss-of-pay days; may be fractional (half days). */
   lopDays: number;
+  /** One-off amounts HR enters for this month only (whole rupees). */
+  extras?: Extras;
+};
+
+export type Extras = {
+  /** Bonus, incentive or arrears: taxable, part of gross, not part of PF wages. */
+  incentive?: number;
+  /** Expense reimbursement: added to take-home, not taxed, not part of gross. */
+  reimbursement?: number;
+  /** Advance or loan recovery and other deductions from take-home. */
+  recovery?: number;
 };
 
 export type YtdInput = {
@@ -46,6 +57,9 @@ export type PayslipCalc = {
   basic: number;
   hra: number;
   special: number;
+  incentive: number;
+  reimbursement: number;
+  recovery: number;
   gross: number;
   pfWage: number;
   epsWage: number;
@@ -138,7 +152,12 @@ export function computePayslip(
   const basic = rupee(salary.basic * factor);
   const hra = rupee(salary.hra * factor);
   const special = rupee(salary.special * factor);
-  const gross = basic + hra + special;
+  const ex = period.extras ?? {};
+  const incentive = Math.max(0, rupee(ex.incentive ?? 0));
+  const reimbursement = Math.max(0, rupee(ex.reimbursement ?? 0));
+  const recovery = Math.max(0, rupee(ex.recovery ?? 0));
+  // VERIFY: incentive counts towards ESI contribution, PT and TDS, but not PF wages.
+  const gross = basic + hra + special + incentive;
   const fullGross = salary.basic + salary.hra + salary.special;
 
   // Provident Fund
@@ -192,7 +211,11 @@ export function computePayslip(
     tds = Math.max(0, rupee((projectedAnnualTax - ytd.tdsDeducted) / remaining));
   }
 
-  const totalDeductions = pfEmployee + esiEmployee + pt + tds;
+  const totalDeductions = pfEmployee + esiEmployee + pt + tds + recovery;
+  const net = gross + reimbursement - totalDeductions;
+  if (net < 0 && recovery > 0) {
+    throw new Error("Deductions are more than this month's pay. Reduce the recovery amount.");
+  }
   return {
     daysInMonth: dim,
     lopDays: period.lopDays,
@@ -200,6 +223,9 @@ export function computePayslip(
     basic,
     hra,
     special,
+    incentive,
+    reimbursement,
+    recovery,
     gross,
     pfWage,
     epsWage,
@@ -216,8 +242,8 @@ export function computePayslip(
     tds,
     projectedAnnualTax,
     totalDeductions,
-    net: gross - totalDeductions,
-    employerCost: gross + pfEmployerEps + pfEmployerEpf + edli + pfAdmin + esiEmployer,
+    net,
+    employerCost: gross + reimbursement + pfEmployerEps + pfEmployerEpf + edli + pfAdmin + esiEmployer,
   };
 }
 

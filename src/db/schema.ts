@@ -102,6 +102,11 @@ export const payslips = pgTable(
     basic: integer("basic").notNull(),
     hra: integer("hra").notNull(),
     special: integer("special").notNull(),
+    // One-off amounts HR enters for this month.
+    incentive: integer("incentive").notNull().default(0),
+    reimbursement: integer("reimbursement").notNull().default(0),
+    recovery: integer("recovery").notNull().default(0),
+    extrasNote: text("extras_note"),
     gross: integer("gross").notNull(),
     pfWage: integer("pf_wage").notNull(),
     epsWage: integer("eps_wage").notNull().default(0),

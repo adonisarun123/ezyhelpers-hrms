@@ -6,6 +6,8 @@ import { requireAdmin } from "@/lib/auth";
 import { periodLabel, rupees } from "@/lib/format";
 import { createRunAction } from "./actions";
 import { SubmitButton } from "@/components/submit-button";
+import { PageHeader } from "@/components/page-header";
+import { todayIst } from "@/lib/dates";
 
 export default async function Payroll({ searchParams }: PageProps<"/payroll">) {
   await requireAdmin();
@@ -24,29 +26,51 @@ export default async function Payroll({ searchParams }: PageProps<"/payroll">) {
     .groupBy(schema.payrollRuns.id)
     .orderBy(desc(schema.payrollRuns.year), desc(schema.payrollRuns.month));
 
-  const now = new Date();
-  const defaultPeriod = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  // Suggest the current month (IST), or the month after the latest finalized run if that is later.
+  const today = todayIst();
+  let [y, m] = today.split("-").map(Number);
+  const latest = runs[0];
+  if (latest && latest.status === "finalized" && (latest.year > y || (latest.year === y && latest.month >= m))) {
+    y = latest.month === 12 ? latest.year + 1 : latest.year;
+    m = latest.month === 12 ? 1 : latest.month + 1;
+  }
+  const openDraft = runs.find((r) => r.status === "draft");
+  const defaultPeriod = `${y}-${String(m).padStart(2, "0")}`;
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Payroll</h1>
-        <p className="text-sm text-slate-500">One run per month. Only staff on payroll are included.</p>
-      </div>
+      <PageHeader title="Payroll" subtitle="Pay your staff in three steps: enter this month's changes, check, finalize. Only staff on payroll get payslips." />
       <Flash error={error} ok={ok} />
-      <form action={createRunAction} className="card flex flex-wrap items-end gap-3 p-5">
+      {openDraft && (
+        <Link href={`/payroll/${openDraft.id}`} className="card flex items-center justify-between gap-4 border-amber-200 bg-amber-50 p-5 hover:bg-amber-100/60">
+          <span>
+            <span className="block font-semibold text-amber-900">{periodLabel(openDraft.year, openDraft.month)} is still a draft</span>
+            <span className="text-sm text-amber-800">Continue where you left off.</span>
+          </span>
+          <span className="btn">Continue</span>
+        </Link>
+      )}
+      <form action={createRunAction} className="card space-y-4 p-5">
         <div>
-          <label className="label" htmlFor="period">Month</label>
-          <input className="input" id="period" name="period" type="month" defaultValue={defaultPeriod} required />
+          <h2 className="font-semibold">Start a month</h2>
+          <p className="text-sm text-slate-500">
+            Payslips are prepared straight away using attendance and leave. You can change anything before you finalize.
+          </p>
         </div>
-        <SubmitButton pendingText="Preparing payslips…">Start or open payroll run</SubmitButton>
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <label className="label" htmlFor="period">Month</label>
+            <input className="input" id="period" name="period" type="month" defaultValue={defaultPeriod} required />
+          </div>
+          <SubmitButton pendingText="Preparing payslips…">Prepare payslips</SubmitButton>
+        </div>
       </form>
       <div className="card overflow-x-auto">
         <table className="table">
-          <thead><tr><th>Period</th><th>Payslips</th><th>Total net pay</th><th>Status</th></tr></thead>
+          <thead><tr><th>Month</th><th>Payslips</th><th>Total take-home pay</th><th>Status</th></tr></thead>
           <tbody>
             {runs.length === 0 && (
-              <tr><td colSpan={4} className="py-8 text-center text-slate-500">No payroll runs yet.</td></tr>
+              <tr><td colSpan={4} className="py-8 text-center text-slate-500">No months yet. Start your first one above.</td></tr>
             )}
             {runs.map((r) => (
               <tr key={r.id}>

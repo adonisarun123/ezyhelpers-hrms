@@ -66,14 +66,24 @@ function eligibleOn(e: Employee, year: number, month: number) {
   return true;
 }
 
+/** What HR can enter per employee for a month. */
+export type MonthInput = {
+  lop?: number;
+  incentive?: number;
+  reimbursement?: number;
+  recovery?: number;
+  note?: string | null;
+};
+
 /**
- * (Re)computes every payslip in a draft run. lopDays maps employee id to
- * loss-of-pay days. Otherwise, with fromAttendance, LOP comes from the
- * attendance and leave records; without it, employees keep their previous LOP.
+ * (Re)computes every payslip in a draft run. `inputs` maps employee id to
+ * what HR entered. Without an entered LOP, fromAttendance takes LOP from the
+ * attendance and leave records; otherwise employees keep their previous
+ * values. One-off amounts not entered are kept from the previous calculation.
  */
 export async function calculateRun(
   runId: number,
-  lopDays: Record<number, number> = {},
+  inputs: Record<number, MonthInput> = {},
   opts: { fromAttendance?: boolean } = {},
 ) {
   const run = await db.query.payrollRuns.findFirst({ where: eq(payrollRuns.id, runId) });
@@ -81,7 +91,7 @@ export async function calculateRun(
   if (run.status !== "draft") throw new Error("This payroll run is already finalized");
 
   const existing = await db.select().from(payslips).where(eq(payslips.runId, runId));
-  const prevLop = new Map(existing.map((p) => [p.employeeId, p.lopDays]));
+  const prev = new Map(existing.map((p) => [p.employeeId, p]));
 
   const staff = (await db.select().from(employees)).filter((e) =>
     eligibleOn(e, run.year, run.month),
@@ -94,7 +104,15 @@ export async function calculateRun(
   await db.transaction(async (tx) => {
     await tx.delete(payslips).where(eq(payslips.runId, runId));
     for (const e of staff) {
-      const lop = lopDays[e.id] ?? fromAttendance?.get(e.id)?.lop ?? prevLop.get(e.id) ?? 0;
+      const inp = inputs[e.id] ?? {};
+      const old = prev.get(e.id);
+      const lop = inp.lop ?? fromAttendance?.get(e.id)?.lop ?? old?.lopDays ?? 0;
+      const extras = {
+        incentive: inp.incentive ?? old?.incentive ?? 0,
+        reimbursement: inp.reimbursement ?? old?.reimbursement ?? 0,
+        recovery: inp.recovery ?? old?.recovery ?? 0,
+      };
+      const note = inp.note !== undefined ? inp.note || null : (old?.extrasNote ?? null);
       try {
         const ytd = await ytdFor(e, run.year, run.month);
         const c = computePayslip(
@@ -109,7 +127,7 @@ export async function calculateRun(
             tdsApplicable: e.tdsApplicable,
             dateOfBirth: e.dateOfBirth,
           },
-          { year: run.year, month: run.month, lopDays: lop },
+          { year: run.year, month: run.month, lopDays: lop, extras },
           ytd,
           rules,
         );
@@ -131,6 +149,10 @@ export async function calculateRun(
           basic: c.basic,
           hra: c.hra,
           special: c.special,
+          incentive: c.incentive,
+          reimbursement: c.reimbursement,
+          recovery: c.recovery,
+          extrasNote: note,
           gross: c.gross,
           pfWage: c.pfWage,
           epsWage: c.epsWage,

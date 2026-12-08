@@ -5,6 +5,7 @@ import {
   monthsRemainingInFy,
   OffPayrollError,
   splitGross,
+  type Extras,
   type SalaryInput,
 } from "./engine";
 import { defaultRules, defaultTaxYear } from "./rules";
@@ -22,7 +23,7 @@ const base: SalaryInput = {
 const ZERO = { grossPaid: 0, tdsDeducted: 0 };
 const calc = (
   s: SalaryInput,
-  p: { year: number; month: number; lopDays: number },
+  p: { year: number; month: number; lopDays: number; extras?: Extras },
   ytd = ZERO,
   rules = defaultRules(p.month >= 4 ? p.year : p.year - 1),
 ) => computePayslip(s, p, ytd, rules);
@@ -138,5 +139,24 @@ describe("financial year months", () => {
     expect(monthsRemainingInFy(12)).toBe(4);
     expect(monthsRemainingInFy(1)).toBe(3);
     expect(monthsRemainingInFy(3)).toBe(1);
+  });
+});
+
+describe("one-off pay and deductions", () => {
+  const plain = calc(base, nov2026);
+  const p = calc(base, { ...nov2026, extras: { incentive: 2000, reimbursement: 500, recovery: 1000 } });
+  it("adds an incentive to gross but not to PF wages", () => {
+    expect(p.gross).toBe(plain.gross + 2000);
+    expect(p.pfEmployee).toBe(plain.pfEmployee);
+  });
+  it("includes the incentive in ESI contribution", () => {
+    expect(p.esiEmployee).toBe(Math.ceil(20000 * 0.0075));
+  });
+  it("pays reimbursement and takes recovery from take-home", () => {
+    expect(p.net).toBe(p.gross + 500 - (p.pfEmployee + p.esiEmployee + p.pt + p.tds + 1000));
+    expect(p.totalDeductions).toBe(p.pfEmployee + p.esiEmployee + p.pt + p.tds + 1000);
+  });
+  it("refuses a recovery larger than the pay", () => {
+    expect(() => calc(base, { ...nov2026, extras: { recovery: 50000 } })).toThrow(/more than this month/);
   });
 });
