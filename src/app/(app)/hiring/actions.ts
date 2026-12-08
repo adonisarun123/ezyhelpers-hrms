@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db, schema } from "@/db";
-import { requireAdmin } from "@/lib/auth";
+import { allowed, requirePermission, requireSession } from "@/lib/auth";
+import { isOnPanel, panelOptions } from "@/lib/hiring/panel";
 import { emailKey, phoneKey, splitList } from "@/lib/hiring/keys";
 import {
   addToJob, findDuplicates, ingestCv, logEvent, mergeCandidates, moveApplication, type IngestResult,
@@ -71,7 +72,7 @@ function parseJob(fd: FormData) {
 }
 
 export async function createJob(fd: FormData) {
-  await requireAdmin();
+  await requirePermission("hiring");
   const r = parseJob(fd);
   if (!r.success) go("/hiring/jobs/new", "error", r.error.issues[0].message);
   const [row] = await db.insert(jobOpenings).values(r.data).returning({ id: jobOpenings.id });
@@ -80,7 +81,7 @@ export async function createJob(fd: FormData) {
 }
 
 export async function updateJob(id: number, fd: FormData) {
-  await requireAdmin();
+  await requirePermission("hiring");
   const r = parseJob(fd);
   if (!r.success) go(`/hiring/jobs/${id}/edit`, "error", r.error.issues[0].message);
   const [old] = await db.select().from(jobOpenings).where(eq(jobOpenings.id, id));
@@ -93,7 +94,7 @@ export async function updateJob(id: number, fd: FormData) {
 }
 
 export async function setJobStatus(id: number, status: "open" | "on_hold" | "closed") {
-  await requireAdmin();
+  await requirePermission("hiring");
   await db.update(jobOpenings).set({ status, closedAt: status === "closed" ? new Date() : null }).where(eq(jobOpenings.id, id));
   revalidatePath("/hiring");
   go(`/hiring/jobs/${id}`, "ok", status === "closed" ? "Job closed." : status === "open" ? "Job reopened." : "Job put on hold.");
@@ -103,13 +104,13 @@ export async function setJobStatus(id: number, status: "open" | "on_hold" | "clo
 
 /** Used by the drag-and-drop board. Returns instead of redirecting. */
 export async function moveCard(appId: number, stageId: number, reason?: string) {
-  const s = await requireAdmin();
+  const s = await requirePermission("hiring");
   await moveApplication(appId, stageId, s.email, reason ?? null);
   revalidatePath("/hiring", "layout");
 }
 
 export async function moveFromForm(fd: FormData) {
-  const s = await requireAdmin();
+  const s = await requirePermission("hiring");
   const appId = Number(fd.get("appId"));
   const stageId = Number(fd.get("stageId"));
   const back = str(fd, "back") || "/hiring";
@@ -119,7 +120,7 @@ export async function moveFromForm(fd: FormData) {
 }
 
 export async function addCandidateToJob(candidateId: number, fd: FormData) {
-  const s = await requireAdmin();
+  const s = await requirePermission("hiring");
   const jobId = Number(fd.get("jobId"));
   if (!jobId) go(`/hiring/candidates/${candidateId}`, "error", "Pick a job.");
   const [c] = await db.select({ source: candidates.source }).from(candidates).where(eq(candidates.id, candidateId));
@@ -169,7 +170,7 @@ function parseCandidate(fd: FormData) {
 }
 
 export async function createCandidate(fd: FormData) {
-  const s = await requireAdmin();
+  const s = await requirePermission("hiring");
   const r = parseCandidate(fd);
   if (!r.success) go("/hiring/candidates/new", "error", r.error.issues[0].message);
   const d = r.data;
@@ -205,7 +206,7 @@ async function saveCvFile(candidateId: number, file: File, userEmail: string) {
 }
 
 export async function uploadCandidateCv(candidateId: number, fd: FormData) {
-  const s = await requireAdmin();
+  const s = await requirePermission("hiring");
   const file = fd.get("cv");
   if (!(file instanceof File) || file.size === 0) go(`/hiring/candidates/${candidateId}`, "error", "Choose a CV file.");
   if (file.size > 4 * 1024 * 1024) go(`/hiring/candidates/${candidateId}`, "error", "That file is bigger than 4 MB.");
@@ -215,7 +216,7 @@ export async function uploadCandidateCv(candidateId: number, fd: FormData) {
 }
 
 export async function updateCandidate(id: number, fd: FormData) {
-  await requireAdmin();
+  await requirePermission("hiring");
   const r = parseCandidate(fd);
   const path = `/hiring/candidates/${id}`;
   if (!r.success) go(path, "error", r.error.issues[0].message);
@@ -227,13 +228,13 @@ export async function updateCandidate(id: number, fd: FormData) {
 }
 
 export async function rateCandidate(id: number, rating: number) {
-  await requireAdmin();
+  await requirePermission("hiring");
   await db.update(candidates).set({ rating: rating >= 1 && rating <= 5 ? rating : null }).where(eq(candidates.id, id));
   revalidatePath(`/hiring/candidates/${id}`);
 }
 
 export async function addNote(candidateId: number, fd: FormData) {
-  const s = await requireAdmin();
+  const s = await requirePermission("hiring");
   const text = str(fd, "note");
   if (!text) go(`/hiring/candidates/${candidateId}`, "error", "Write a note first.");
   await logEvent({ candidateId, type: "note", text, userEmail: s.email });
@@ -242,7 +243,7 @@ export async function addNote(candidateId: number, fd: FormData) {
 }
 
 export async function mergeInto(keepId: number, fd: FormData) {
-  const s = await requireAdmin();
+  const s = await requirePermission("hiring");
   const dupId = Number(fd.get("dupId"));
   await mergeCandidates(keepId, dupId, s.email);
   revalidatePath("/hiring", "layout");
@@ -250,7 +251,7 @@ export async function mergeInto(keepId: number, fd: FormData) {
 }
 
 export async function deleteCandidate(id: number) {
-  await requireAdmin();
+  await requirePermission("hiring");
   await db.delete(candidates).where(eq(candidates.id, id));
   revalidatePath("/hiring", "layout");
   go("/hiring/candidates", "ok", "Candidate deleted.");
@@ -259,7 +260,7 @@ export async function deleteCandidate(id: number) {
 /* ───────── Bulk CV upload (one file per call, driven by the browser) ───────── */
 
 export async function uploadOneCv(fd: FormData): Promise<IngestResult> {
-  const s = await requireAdmin();
+  const s = await requirePermission("hiring");
   const file = fd.get("file");
   if (!(file instanceof File) || file.size === 0) return { fileName: "?", outcome: "error", message: "Empty file" };
   if (!/\.(pdf|docx?|txt|rtf)$/i.test(file.name)) return { fileName: file.name, outcome: "error", message: "Only PDF, Word or text files" };
@@ -279,7 +280,7 @@ export async function uploadOneCv(fd: FormData): Promise<IngestResult> {
 /* ───────── Interviews ───────── */
 
 export async function scheduleInterview(candidateId: number, fd: FormData) {
-  const s = await requireAdmin();
+  const s = await requirePermission("hiring");
   const path = `/hiring/candidates/${candidateId}`;
   const appId = Number(fd.get("appId"));
   const date = str(fd, "date");
@@ -289,6 +290,8 @@ export async function scheduleInterview(candidateId: number, fd: FormData) {
   // Times are entered in India time.
   const scheduledAt = new Date(`${date}T${time}:00+05:30`);
   if (Number.isNaN(scheduledAt.getTime())) go(path, "error", "That date or time doesn't look right.");
+  const allowedPanel = new Set((await panelOptions()).map((p) => p.id));
+  const panelUserIds = [...new Set(fd.getAll("panel").map(Number))].filter((n) => allowedPanel.has(n));
   const [iv] = await db.insert(interviews).values({
     applicationId: appId,
     round: str(fd, "round") || "Interview",
@@ -297,6 +300,7 @@ export async function scheduleInterview(candidateId: number, fd: FormData) {
     mode: (str(fd, "mode") || "in_person") as "in_person" | "phone" | "video",
     location: optStr(fd, "location"),
     interviewers: optStr(fd, "interviewers"),
+    panelUserIds,
   }).returning({ id: interviews.id });
   await logEvent({ candidateId, applicationId: appId, type: "interview", text: `${str(fd, "round") || "Interview"} scheduled for ${date} ${time}`, userEmail: s.email });
   // Move to the interview column if the candidate is still earlier in the pipeline.
@@ -311,8 +315,13 @@ export async function scheduleInterview(candidateId: number, fd: FormData) {
   go(`${path}?email=interview&interview=${iv.id}`, "ok", "Interview scheduled. Send the invitation below.");
 }
 
+/** HR, or a panel member from My interviews (`from=my`), records how an interview went. */
 export async function saveFeedback(interviewId: number, candidateId: number, fd: FormData) {
-  const s = await requireAdmin();
+  const s = await requireSession();
+  const fromMy = fd.get("from") === "my";
+  const back = fromMy ? "/interviews?show=past" : `/hiring/candidates/${candidateId}`;
+  const mayEdit = allowed(s, "hiring") || (allowed(s, "interviews") && (await isOnPanel(s.userId, interviewId)));
+  if (!mayEdit) go(back, "error", "You are not on this interview's panel.");
   const status = (str(fd, "status") || "completed") as "scheduled" | "completed" | "cancelled" | "no_show";
   const rating = optInt(fd, "rating");
   await db.update(interviews).set({
@@ -320,19 +329,22 @@ export async function saveFeedback(interviewId: number, candidateId: number, fd:
     recommendation: optStr(fd, "recommendation"), feedback: optStr(fd, "feedback"),
   }).where(eq(interviews.id, interviewId));
   const [iv] = await db.select().from(interviews).where(eq(interviews.id, interviewId));
+  // Trust the interview's own candidate, not the id the form was bound with.
+  const [app] = iv ? await db.select({ candidateId: applications.candidateId }).from(applications).where(eq(applications.id, iv.applicationId)) : [];
   await logEvent({
-    candidateId, applicationId: iv?.applicationId, type: "interview",
+    candidateId: app?.candidateId ?? candidateId, applicationId: iv?.applicationId, type: "interview",
     text: `${iv?.round ?? "Interview"}: ${status.replace("_", " ")}${rating ? `, rated ${rating}/5` : ""}${optStr(fd, "recommendation") ? `, ${str(fd, "recommendation").replace("_", " ")}` : ""}`,
     userEmail: s.email,
   });
   revalidatePath("/hiring", "layout");
-  go(`/hiring/candidates/${candidateId}`, "ok", "Feedback saved.");
+  revalidatePath("/interviews");
+  go(back, "ok", "Feedback saved. Thank you!");
 }
 
 /* ───────── Offers ───────── */
 
 export async function createOffer(candidateId: number, fd: FormData) {
-  const s = await requireAdmin();
+  const s = await requirePermission("hiring");
   const path = `/hiring/candidates/${candidateId}`;
   const appId = Number(fd.get("appId"));
   const designation = str(fd, "designation");
@@ -356,7 +368,7 @@ export async function createOffer(candidateId: number, fd: FormData) {
 }
 
 export async function setOfferStatus(offerId: number, candidateId: number, status: "sent" | "accepted" | "declined" | "withdrawn") {
-  const s = await requireAdmin();
+  const s = await requirePermission("hiring");
   const now = new Date();
   await db.update(offers).set({
     status,
@@ -375,7 +387,7 @@ export async function setOfferStatus(offerId: number, candidateId: number, statu
 /* ───────── Convert to employee ───────── */
 
 export async function convertToEmployee(candidateId: number, fd: FormData) {
-  const s = await requireAdmin();
+  const s = await requirePermission("hiring");
   const path = `/hiring/candidates/${candidateId}/hire`;
   const empCode = str(fd, "empCode").toUpperCase();
   if (!empCode) go(path, "error", "Enter an employee code.");
@@ -411,7 +423,7 @@ export async function convertToEmployee(candidateId: number, fd: FormData) {
 /* ───────── Emails ───────── */
 
 export async function logEmail(candidateId: number, subject: string) {
-  const s = await requireAdmin();
+  const s = await requirePermission("hiring");
   await logEvent({ candidateId, type: "email", text: `Email: ${subject}`, userEmail: s.email });
   revalidatePath(`/hiring/candidates/${candidateId}`);
 }
@@ -419,7 +431,7 @@ export async function logEmail(candidateId: number, subject: string) {
 /* ───────── Setup: stages, sources, templates ───────── */
 
 export async function saveStage(fd: FormData) {
-  await requireAdmin();
+  await requirePermission("hiring");
   const id = Number(fd.get("id")) || null;
   const name = str(fd, "name");
   if (!name) go("/hiring/setup", "error", "Enter a stage name.");
@@ -442,7 +454,7 @@ export async function saveStage(fd: FormData) {
 }
 
 export async function moveStage(id: number, dir: -1 | 1) {
-  await requireAdmin();
+  await requirePermission("hiring");
   const stages = await db.select().from(hiringStages).where(eq(hiringStages.kind, "active")).orderBy(asc(hiringStages.position));
   const i = stages.findIndex((x) => x.id === id);
   const j = i + dir;
@@ -455,7 +467,7 @@ export async function moveStage(id: number, dir: -1 | 1) {
 }
 
 export async function deleteStage(id: number) {
-  await requireAdmin();
+  await requirePermission("hiring");
   const [st] = await db.select().from(hiringStages).where(eq(hiringStages.id, id));
   if (!st || st.kind !== "active") go("/hiring/setup", "error", "Hired and Rejected can't be removed.");
   const [used] = await db.select({ id: applications.id }).from(applications).where(eq(applications.stageId, id)).limit(1);
@@ -468,7 +480,7 @@ export async function deleteStage(id: number) {
 }
 
 export async function addSource(fd: FormData) {
-  await requireAdmin();
+  await requirePermission("hiring");
   const name = str(fd, "name");
   if (!name) go("/hiring/setup", "error", "Enter a source name.");
   await db.insert(candidateSources).values({ name }).onConflictDoUpdate({ target: candidateSources.name, set: { active: true } });
@@ -477,14 +489,14 @@ export async function addSource(fd: FormData) {
 }
 
 export async function hideSource(id: number) {
-  await requireAdmin();
+  await requirePermission("hiring");
   await db.update(candidateSources).set({ active: false }).where(eq(candidateSources.id, id));
   revalidatePath("/hiring", "layout");
   go("/hiring/setup", "ok", "Source hidden. Candidates already tagged keep it.");
 }
 
 export async function saveTemplate(fd: FormData) {
-  await requireAdmin();
+  await requirePermission("hiring");
   const id = Number(fd.get("id")) || null;
   const v = { name: str(fd, "name"), subject: str(fd, "subject"), body: String(fd.get("body") ?? ""), updatedAt: new Date() };
   if (!v.name || !v.subject || !v.body.trim()) go("/hiring/setup#templates", "error", "Fill in the name, subject and message.");
@@ -495,7 +507,7 @@ export async function saveTemplate(fd: FormData) {
 }
 
 export async function deleteTemplate(id: number) {
-  await requireAdmin();
+  await requirePermission("hiring");
   await db.delete(emailTemplates).where(eq(emailTemplates.id, id));
   revalidatePath("/hiring", "layout");
   go("/hiring/setup#templates", "ok", "Template deleted.");
@@ -504,7 +516,7 @@ export async function deleteTemplate(id: number) {
 /* ───────── Misc ───────── */
 
 export async function withdrawApplication(appId: number, candidateId: number) {
-  const s = await requireAdmin();
+  const s = await requirePermission("hiring");
   await db.update(applications).set({ status: "withdrawn", closedAt: new Date() })
     .where(and(eq(applications.id, appId), eq(applications.candidateId, candidateId)));
   await logEvent({ candidateId, applicationId: appId, type: "stage", text: "Candidate withdrew", userEmail: s.email });
@@ -513,7 +525,7 @@ export async function withdrawApplication(appId: number, candidateId: number) {
 }
 
 export async function addManyToJob(jobId: number, fd: FormData) {
-  const s = await requireAdmin();
+  const s = await requirePermission("hiring");
   const ids = fd.getAll("candidateId").map(Number).filter(Boolean);
   if (!ids.length) go(`/hiring/candidates?job=${jobId}&add=1`, "error", "Tick at least one candidate.");
   let added = 0;

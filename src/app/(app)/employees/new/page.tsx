@@ -2,11 +2,11 @@ import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
 import { Flash } from "@/components/flash";
 import { EmployeeForm } from "@/components/employee-form";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { createEmployee } from "../actions";
 
 export default async function NewEmployee({ searchParams }: PageProps<"/employees/new">) {
-  await requireAdmin();
+  await requirePermission("employees");
   const { error } = await searchParams;
   return (
     <div>

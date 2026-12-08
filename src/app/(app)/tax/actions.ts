@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db, schema } from "@/db";
 import { audit, changes } from "@/lib/audit";
-import { requireAdmin, requireSession } from "@/lib/auth";
+import { allowed, requirePermission, requireSession } from "@/lib/auth";
 import { isIsoDate } from "@/lib/dates";
 import { fyLabel } from "@/lib/tax";
 
@@ -20,7 +20,8 @@ const amt = (fd: FormData, k: string) => {
 /** Employee (for themselves) or HR (for anyone) saves a declaration for a financial year. */
 export async function saveDeclaration(employeeId: number, fy: number, fd: FormData) {
   const session = await requireSession();
-  const admin = session.role === "hr_admin";
+  // HR editing someone else's declaration; your own always goes through the normal submit flow.
+  const admin = allowed(session, "tax") && session.employeeId !== employeeId;
   if (!admin && session.employeeId !== employeeId) redirect("/me");
   const path = admin ? `/tax/declarations/${employeeId}?fy=${fy}` : `/me/tax?fy=${fy}`;
   const employee = await db.query.employees.findFirst({ where: eq(schema.employees.id, employeeId) });
@@ -67,7 +68,7 @@ export async function saveDeclaration(employeeId: number, fy: number, fd: FormDa
 }
 
 export async function decideDeclaration(id: number, approve: boolean, fd: FormData) {
-  const session = await requireAdmin();
+  const session = await requirePermission("tax");
   const d = await db.query.taxDeclarations.findFirst({ where: eq(schema.taxDeclarations.id, id) });
   if (!d) go("/tax", "error=Declaration+not+found");
   const hrNote = String(fd.get("hrNote") ?? "").trim().slice(0, 500) || null;
@@ -84,7 +85,7 @@ export async function decideDeclaration(id: number, approve: boolean, fd: FormDa
 
 /** HR records the TDS challan for a month's salary (for the 24Q sheet and Form 16). */
 export async function saveChallan(runId: number, fd: FormData) {
-  await requireAdmin();
+  await requirePermission("tax");
   const path = `/payroll/${runId}`;
   const bsr = String(fd.get("tdsBsrCode") ?? "").trim() || null;
   const serial = String(fd.get("tdsChallanSerial") ?? "").trim() || null;

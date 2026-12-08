@@ -10,6 +10,7 @@ import { AlertIcon, DownloadIcon } from "@/components/icons";
 import { PageHeader } from "@/components/page-header";
 import { SubmitButton } from "@/components/submit-button";
 import { findDuplicates, getSources, getStages } from "@/lib/hiring/service";
+import { panelNames, panelOptions } from "@/lib/hiring/panel";
 import {
   addCandidateToJob, addNote, deleteCandidate, mergeInto, moveFromForm, rateCandidate, saveFeedback, scheduleInterview,
   setOfferStatus, updateCandidate, uploadCandidateCv, withdrawApplication, createOffer,
@@ -36,6 +37,7 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
     .where(eq(applications.candidateId, id)).orderBy(desc(applications.appliedAt));
   const appIds = apps.map((a) => a.app.id);
   const ivs = appIds.length ? await db.select().from(interviews).where(inArray(interviews.applicationId, appIds)).orderBy(asc(interviews.scheduledAt)) : [];
+  const [panel, names] = await Promise.all([panelOptions(), panelNames(ivs.flatMap((i) => i.panelUserIds))]);
   const offs = appIds.length ? await db.select().from(offers).where(inArray(offers.applicationId, appIds)).orderBy(desc(offers.createdAt)) : [];
   const events = await db.select().from(candidateEvents).where(eq(candidateEvents.candidateId, id)).orderBy(desc(candidateEvents.createdAt));
   const files = await db.select({ id: candidateFiles.id, fileName: candidateFiles.fileName, size: candidateFiles.size, createdAt: candidateFiles.createdAt, mimeType: candidateFiles.mimeType })
@@ -162,6 +164,7 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
                       <span className="font-medium">{iv.round}</span>
                       <span className="text-sm text-slate-500"> · {dateTimeIst(iv.scheduledAt)} · {iv.durationMin} min · {MODE[iv.mode]}{iv.location ? ` · ${iv.location}` : ""}</span>
                       {iv.interviewers && <div className="text-xs text-slate-500">With {iv.interviewers}</div>}
+                      {iv.panelUserIds.length > 0 && <div className="text-xs text-slate-500">Panel: {iv.panelUserIds.map((u) => names.get(u) ?? "removed user").join(", ")}</div>}
                     </div>
                     <span className={`badge ${iv.status === "scheduled" ? "bg-violet-50 text-violet-700" : iv.status === "completed" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
                       {iv.status === "no_show" ? "No show" : iv.status[0].toUpperCase() + iv.status.slice(1)}
@@ -205,7 +208,20 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
                     <select id="mode" name="mode" className="input">{Object.entries(MODE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
                   <div><label className="label" htmlFor="durationMin">Length (minutes)</label><input id="durationMin" name="durationMin" type="number" className="input" defaultValue={30} /></div>
                   <div><label className="label" htmlFor="location">Address or meeting link</label><input id="location" name="location" className="input" /></div>
-                  <div><label className="label" htmlFor="interviewers">Interviewers</label><input id="interviewers" name="interviewers" className="input" /></div>
+                  <div><label className="label" htmlFor="interviewers">Other interviewers (no login)</label><input id="interviewers" name="interviewers" className="input" placeholder="Optional" /></div>
+                  {panel.length > 0 && (
+                    <fieldset className="sm:col-span-2">
+                      <legend className="label">Panel: who interviews (they see it under My interviews and give feedback)</legend>
+                      <div className="flex flex-wrap gap-2">
+                        {panel.map((p) => (
+                          <label key={p.id} className="flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 px-3 py-1.5 text-sm hover:border-brand-600 has-checked:border-brand-600 has-checked:bg-brand-50">
+                            <input type="checkbox" name="panel" value={p.id} className="h-4 w-4 accent-brand-600" />
+                            {p.label}
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  )}
                   <div className="sm:col-span-2"><SubmitButton pendingText="Scheduling…">Schedule</SubmitButton></div>
                 </form>
               </details>

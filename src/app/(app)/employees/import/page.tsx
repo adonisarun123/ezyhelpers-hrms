@@ -2,10 +2,10 @@ import { Flash } from "@/components/flash";
 import { PageHeader } from "@/components/page-header";
 import { ImportForm } from "@/components/import-form";
 import { DownloadIcon } from "@/components/icons";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 
 export default async function ImportEmployees({ searchParams }: PageProps<"/employees/import">) {
-  await requireAdmin();
+  await requirePermission("employees");
   const { error } = await searchParams;
   return (
     <div className="space-y-6">

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Flash } from "@/components/flash";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { approvedLeaveDays, attendanceMarks, calendarContext } from "@/lib/attendance";
 import { categoryLabel } from "@/lib/format";
 import { WEEKDAYS, isIsoDate, iso, parseIso, todayIst, weekday } from "@/lib/dates";
@@ -10,7 +10,7 @@ import { saveDay } from "./actions";
 import { SubmitButton } from "@/components/submit-button";
 
 export default async function AttendancePage({ searchParams }: PageProps<"/attendance">) {
-  await requireAdmin();
+  await requirePermission("attendance");
   const sp = await searchParams;
   const date = isIsoDate(sp.date) ? sp.date : todayIst();
   const shift = (n: number) => iso(new Date(parseIso(date).getTime() + n * 86400000));

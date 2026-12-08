@@ -71,10 +71,26 @@ export const users = pgTable("users", {
   id: serial("id").primaryKey(),
   email: text("email").notNull().unique(),
   passwordHash: text("password_hash").notNull(),
+  /** Legacy single role, kept in step with `roles` for older deployments sharing this DB. */
   role: roleEnum("role").notNull(),
+  /** admin | hr | manager | staff; a user can hold several. See src/lib/permissions.ts. */
+  roles: text("roles").array().notNull().default(sql`'{}'::text[]`),
+  name: text("name"),
+  active: boolean("active").notNull().default(true),
+  lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
   employeeId: integer("employee_id").references(() => employees.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Employees a manager looks after (leave approvals, team attendance). */
+export const managerTeam = pgTable(
+  "manager_team",
+  {
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    employeeId: integer("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
+  },
+  (t) => [uniqueIndex("manager_team_user_employee").on(t.userId, t.employeeId), index("manager_team_employee").on(t.employeeId)],
+);
 
 export const payrollRuns = pgTable(
   "payroll_runs",
@@ -433,6 +449,8 @@ export const interviews = pgTable("interviews", {
   mode: interviewModeEnum("mode").notNull().default("in_person"),
   location: text("location"),
   interviewers: text("interviewers"),
+  /** Logins on the interview panel; they see it under My interviews and can give feedback. */
+  panelUserIds: integer("panel_user_ids").array().notNull().default(sql`'{}'::int[]`),
   status: interviewStatusEnum("status").notNull().default("scheduled"),
   rating: integer("rating"),
   /** strong_yes | yes | no | strong_no */

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { desc, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Flash } from "@/components/flash";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { periodLabel, rupees } from "@/lib/format";
 import { createRunAction } from "./actions";
 import { SubmitButton } from "@/components/submit-button";
@@ -10,7 +10,7 @@ import { PageHeader } from "@/components/page-header";
 import { todayIst } from "@/lib/dates";
 
 export default async function Payroll({ searchParams }: PageProps<"/payroll">) {
-  await requireAdmin();
+  await requirePermission("payroll");
   const { error, ok } = await searchParams;
   const runs = await db
     .select({

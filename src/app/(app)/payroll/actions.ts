@@ -3,11 +3,11 @@ import { audit } from "@/lib/audit";
 import { periodLabel } from "@/lib/format";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { calculateRun, createRun, deleteDraftRun, finalizeRun, type MonthInput } from "@/lib/payroll/service";
 
 export async function createRunAction(fd: FormData) {
-  await requireAdmin();
+  await requirePermission("payroll");
   const [y, m] = String(fd.get("period") ?? "").split("-").map(Number);
   if (!y || !m || m < 1 || m > 12) redirect("/payroll?error=Choose+a+month");
   const { run, created } = await createRun(y, m);
@@ -20,7 +20,7 @@ const money = (v: FormDataEntryValue) => Math.max(0, Math.round(Number(String(v)
 
 /** Saves what HR entered for the month (unpaid days and one-off amounts) and recalculates. */
 export async function recalculateAction(runId: number, fd: FormData) {
-  await requireAdmin();
+  await requirePermission("payroll");
   const inputs: Record<number, MonthInput> = {};
   const at = (id: number) => (inputs[id] ??= {});
   for (const [k, v] of fd.entries()) {
@@ -47,7 +47,7 @@ export async function recalculateAction(runId: number, fd: FormData) {
 }
 
 export async function finalizeAction(runId: number) {
-  await requireAdmin();
+  await requirePermission("payroll");
   await finalizeRun(runId);
   await audit("finalize", "payroll", runId, `Finalized payroll #${runId}`);
   revalidatePath(`/payroll/${runId}`);
@@ -55,7 +55,7 @@ export async function finalizeAction(runId: number) {
 }
 
 export async function deleteRunAction(runId: number) {
-  await requireAdmin();
+  await requirePermission("payroll");
   await deleteDraftRun(runId);
   await audit("delete", "payroll", runId, `Deleted draft payroll #${runId}`);
   revalidatePath("/payroll");
@@ -63,7 +63,7 @@ export async function deleteRunAction(runId: number) {
 }
 
 export async function loadAttendanceLopAction(runId: number) {
-  await requireAdmin();
+  await requirePermission("payroll");
   let msg: string;
   try {
     const r = await calculateRun(runId, {}, { fromAttendance: true });

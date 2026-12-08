@@ -1,8 +1,8 @@
 import { HiringNav } from "@/components/hiring/hiring-nav";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 
 export default async function HiringLayout({ children }: LayoutProps<"/hiring">) {
-  await requireAdmin();
+  await requirePermission("hiring");
   return (
     <div>
       <HiringNav />

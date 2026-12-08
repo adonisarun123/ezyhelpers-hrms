@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import { Flash } from "@/components/flash";
 import { PageHeader } from "@/components/page-header";
 import { DownloadIcon } from "@/components/icons";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { num, periodLabel } from "@/lib/format";
 import { currentFy, form16For, fyLabel, fyMonths } from "@/lib/tax";
 import { getStatutorySettings } from "@/lib/settings";
@@ -18,7 +18,7 @@ const STATUS = {
 } as const;
 
 export default async function TaxPage({ searchParams }: PageProps<"/tax">) {
-  await requireAdmin();
+  await requirePermission("tax");
   const sp = await searchParams;
   const cur = currentFy();
   const fy = Number(sp.fy) >= 2020 && Number(sp.fy) <= cur + 1 ? Number(sp.fy) : cur;

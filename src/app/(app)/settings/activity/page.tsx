@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { and, desc, eq, gte, ilike, lt, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { isIsoDate } from "@/lib/dates";
 import { SettingsNav } from "../nav";
 
@@ -34,7 +34,7 @@ function Details({ d }: { d: Record<string, unknown> }) {
 }
 
 export default async function Activity({ searchParams }: PageProps<"/settings/activity">) {
-  await requireAdmin();
+  await requirePermission("settings");
   const sp = await searchParams;
   const entity = one(sp.entity), q = one(sp.q).trim(), from = one(sp.from), to = one(sp.to);
   const page = Math.max(1, Number(one(sp.page)) || 1);

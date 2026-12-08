@@ -1,12 +1,12 @@
 import ExcelJS from "exceljs";
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { getSession } from "@/lib/auth";
+import { sessionWith } from "@/lib/auth";
 import { esicRows } from "@/lib/statutory-files";
 
 export async function GET(_req: Request, ctx: RouteContext<"/payroll/[id]/esic">) {
-  const session = await getSession();
-  if (session?.role !== "hr_admin") return new Response("Not found", { status: 404 });
+  const session = await sessionWith("payroll");
+  if (!session) return new Response("Not found", { status: 404 });
   const id = Number((await ctx.params).id);
   const run = Number.isInteger(id) ? await db.query.payrollRuns.findFirst({ where: eq(schema.payrollRuns.id, id) }) : null;
   if (!run) return new Response("Not found", { status: 404 });

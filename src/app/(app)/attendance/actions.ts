@@ -4,13 +4,13 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db, schema } from "@/db";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { isIsoDate } from "@/lib/dates";
 
 const STATUSES = new Set(["present", "absent", "half_day"]);
 
 export async function saveDay(date: string, fd: FormData) {
-  await requireAdmin();
+  await requirePermission("attendance");
   if (!isIsoDate(date)) redirect("/attendance?error=Invalid+date");
   const before = new Map((await db.select().from(schema.attendance).where(eq(schema.attendance.date, date)))
     .map((a) => [a.employeeId, a.status as string]));

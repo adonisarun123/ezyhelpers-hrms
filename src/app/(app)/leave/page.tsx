@@ -3,12 +3,12 @@ import { db, schema } from "@/db";
 import { Flash } from "@/components/flash";
 import { LeaveForm } from "@/components/leave-form";
 import { LeaveList } from "@/components/leave-list";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { num1 } from "@/lib/format";
 import { balances } from "@/lib/leave";
 
 export default async function LeaveAdmin({ searchParams }: PageProps<"/leave">) {
-  await requireAdmin();
+  await requirePermission("leave");
   const sp = await searchParams;
   const year = new Date().getUTCFullYear();
   const staff = await db.select().from(schema.employees).where(eq(schema.employees.status, "active")).orderBy(asc(schema.employees.empCode));

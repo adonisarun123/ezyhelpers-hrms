@@ -7,7 +7,7 @@ import {
 } from "./icons";
 
 const ICONS = { home: HomeIcon, users: UsersIcon, calendar: CalendarIcon, plane: PlaneIcon, wallet: WalletIcon, cog: CogIcon, doc: DocIcon, briefcase: BriefcaseIcon };
-export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: number };
+export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: number; heading?: boolean };
 
 function isActive(pathname: string, href: string) {
   if (href === "/" || href === "/me") return pathname === href;
@@ -24,6 +24,9 @@ export function Sidebar({ items, email, role, logout }: {
   const nav = (
     <nav className="flex flex-1 flex-col gap-1 px-3">
       {items.map((it) => {
+        if (it.heading) {
+          return <div key={`h-${it.label}`} className="mt-4 px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-brand-200">{it.label}</div>;
+        }
         const Icon = ICONS[it.icon];
         const active = isActive(pathname, it.href);
         return (
@@ -44,7 +47,7 @@ export function Sidebar({ items, email, role, logout }: {
         <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-xs font-semibold text-white">{initials}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-white">{email}</span>
-          <span className="block text-xs">{role === "hr_admin" ? "HR admin" : "Employee"}</span>
+          <span className="block text-xs">{role}</span>
         </span>
         <UserIcon className="h-4 w-4" />
       </Link>

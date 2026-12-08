@@ -2,7 +2,7 @@
 import ExcelJS from "exceljs";
 import { revalidatePath } from "next/cache";
 import { db, schema } from "@/db";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { parseApplicants, parseCsvText, type ApplicantRow } from "@/lib/hiring/applicant-import";
 import { emailKey, phoneKey } from "@/lib/hiring/keys";
 import { addToJob, findDuplicates, logEvent } from "@/lib/hiring/service";
@@ -27,7 +27,7 @@ async function readTable(file: File): Promise<unknown[][]> {
 }
 
 export async function importApplicants(_prev: ImportState, fd: FormData): Promise<ImportState> {
-  const s = await requireAdmin();
+  const s = await requirePermission("hiring");
   const file = fd.get("file");
   if (!(file instanceof File) || file.size === 0) return { error: "Choose a file first." };
   if (!/\.(xlsx|csv)$/i.test(file.name)) return { error: "Upload an Excel (.xlsx) or .csv file. For old .xls files, open and save as .xlsx first." };

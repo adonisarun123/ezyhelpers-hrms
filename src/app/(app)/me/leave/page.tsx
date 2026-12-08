@@ -4,11 +4,11 @@ import { BalanceCards } from "@/components/balance-table";
 import { Flash } from "@/components/flash";
 import { LeaveForm } from "@/components/leave-form";
 import { LeaveList } from "@/components/leave-list";
-import { requireSession } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { balances } from "@/lib/leave";
 
 export default async function MyLeave({ searchParams }: PageProps<"/me/leave">) {
-  const session = await requireSession();
+  const session = await requirePermission("self");
   const sp = await searchParams;
   if (!session.employeeId) {
     return <p className="text-sm text-slate-500">This login is not linked to an employee record.</p>;

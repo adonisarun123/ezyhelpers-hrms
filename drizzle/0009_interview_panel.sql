@@ -1,0 +1,1 @@
+ALTER TABLE "interviews" ADD COLUMN "panel_user_ids" integer[] DEFAULT '{}'::int[] NOT NULL;

@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { getSession } from "@/lib/auth";
+import { allowed, getSession } from "@/lib/auth";
 import { renderPayslipPdf } from "@/lib/payslip-pdf";
 
 export async function GET(_req: Request, ctx: RouteContext<"/payslips/[id]/pdf">) {
@@ -14,7 +14,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/payslips/[id]/pdf">
   const run = await db.query.payrollRuns.findFirst({ where: eq(schema.payrollRuns.id, payslip.runId) });
   if (!run) return new Response("Not found", { status: 404 });
 
-  const isAdmin = session.role === "hr_admin";
+  const isAdmin = allowed(session, "payroll");
   const isOwn = session.employeeId === payslip.employeeId && run.status === "finalized";
   if (!isAdmin && !isOwn) return new Response("Not found", { status: 404 });
 

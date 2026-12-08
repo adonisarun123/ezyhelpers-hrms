@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { asc } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { monthSummaries } from "@/lib/attendance";
 import { monthBounds } from "@/lib/dates";
 import { categoryLabel, num1, periodLabel } from "@/lib/format";
 
 export default async function MonthSummaryPage({ searchParams }: PageProps<"/attendance/month">) {
-  await requireAdmin();
+  await requirePermission("attendance");
   const sp = await searchParams;
   const m = typeof sp.month === "string" && /^\d{4}-\d{2}$/.test(sp.month) ? sp.month : new Date().toISOString().slice(0, 7);
   const [year, month] = m.split("-").map(Number);
