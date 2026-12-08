@@ -2,7 +2,9 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   date,
+  doublePrecision,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   serial,
@@ -17,6 +19,8 @@ export const payrollStatusEnum = pgEnum("payroll_status", ["on_payroll", "off_pa
 export const employeeStatusEnum = pgEnum("employee_status", ["active", "exited"]);
 export const esiModeEnum = pgEnum("esi_mode", ["auto", "yes", "no"]);
 export const runStatusEnum = pgEnum("run_status", ["draft", "finalized"]);
+export const attendanceStatusEnum = pgEnum("attendance_status", ["present", "absent", "half_day"]);
+export const leaveStatusEnum = pgEnum("leave_status", ["pending", "approved", "rejected", "cancelled"]);
 
 export const employees = pgTable("employees", {
   id: serial("id").primaryKey(),
@@ -93,13 +97,15 @@ export const payslips = pgTable(
     esiNumber: text("esi_number"),
     bankAccount: text("bank_account"),
     daysInMonth: integer("days_in_month").notNull(),
-    lopDays: integer("lop_days").notNull().default(0),
-    paidDays: integer("paid_days").notNull(),
+    lopDays: doublePrecision("lop_days").notNull().default(0),
+    paidDays: doublePrecision("paid_days").notNull(),
     basic: integer("basic").notNull(),
     hra: integer("hra").notNull(),
     special: integer("special").notNull(),
     gross: integer("gross").notNull(),
     pfWage: integer("pf_wage").notNull(),
+    epsWage: integer("eps_wage").notNull().default(0),
+    edliWage: integer("edli_wage").notNull().default(0),
     pfEmployee: integer("pf_employee").notNull(),
     pfEmployerEps: integer("pf_employer_eps").notNull(),
     pfEmployerEpf: integer("pf_employer_epf").notNull(),
@@ -118,8 +124,95 @@ export const payslips = pgTable(
   (t) => [uniqueIndex("payslips_run_employee").on(t.runId, t.employeeId)],
 );
 
+/**
+ * Statutory rates entered by HR on the Settings page. One row (id = 1).
+ * Percentages are stored as percent values (12 = 12%).
+ */
+export const statutorySettings = pgTable("statutory_settings", {
+  id: integer("id").primaryKey().default(1),
+  pfEmployeePct: doublePrecision("pf_employee_pct"),
+  pfEmployerPct: doublePrecision("pf_employer_pct"),
+  pfEpsPct: doublePrecision("pf_eps_pct"),
+  pfWageCeiling: integer("pf_wage_ceiling"),
+  pfEdliPct: doublePrecision("pf_edli_pct"),
+  pfAdminPct: doublePrecision("pf_admin_pct"),
+  pfEpsAgeLimit: integer("pf_eps_age_limit"),
+  esiWageLimit: integer("esi_wage_limit"),
+  esiEmployeePct: doublePrecision("esi_employee_pct"),
+  esiEmployerPct: doublePrecision("esi_employer_pct"),
+  ptThreshold: integer("pt_threshold"),
+  ptMonthly: integer("pt_monthly"),
+  ptFebruary: integer("pt_february"),
+  /** Weekly off days, 0 = Sunday … 6 = Saturday. */
+  weeklyOff: integer("weekly_off").array().notNull().default(sql`'{0}'::integer[]`),
+  verifiedBy: text("verified_by"),
+  verifiedOn: date("verified_on"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** New-regime income-tax rules per financial year, entered by HR. */
+export const taxYears = pgTable("tax_years", {
+  fyStart: integer("fy_start").primaryKey(),
+  standardDeduction: integer("standard_deduction").notNull(),
+  rebateIncomeLimit: integer("rebate_income_limit").notNull(),
+  rebateMax: integer("rebate_max").notNull(),
+  cessPct: doublePrecision("cess_pct").notNull(),
+  surchargeThreshold: integer("surcharge_threshold").notNull(),
+  /** [{ upTo: number | null, ratePct: number }], ascending. */
+  slabs: jsonb("slabs").$type<{ upTo: number | null; ratePct: number }[]>().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const holidays = pgTable("holidays", {
+  id: serial("id").primaryKey(),
+  date: date("date").notNull().unique(),
+  name: text("name").notNull(),
+});
+
+export const leaveTypes = pgTable("leave_types", {
+  id: serial("id").primaryKey(),
+  code: text("code").notNull().unique(),
+  name: text("name").notNull(),
+  paid: boolean("paid").notNull().default(true),
+  /** Days allowed per calendar year; 0 means no limit is tracked. */
+  annualQuota: doublePrecision("annual_quota").notNull().default(0),
+  active: boolean("active").notNull().default(true),
+});
+
+export const leaveRequests = pgTable("leave_requests", {
+  id: serial("id").primaryKey(),
+  employeeId: integer("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
+  leaveTypeId: integer("leave_type_id").notNull().references(() => leaveTypes.id),
+  fromDate: date("from_date").notNull(),
+  toDate: date("to_date").notNull(),
+  halfDay: boolean("half_day").notNull().default(false),
+  days: doublePrecision("days").notNull(),
+  reason: text("reason"),
+  status: leaveStatusEnum("status").notNull().default("pending"),
+  decidedBy: integer("decided_by").references(() => users.id, { onDelete: "set null" }),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const attendance = pgTable(
+  "attendance",
+  {
+    id: serial("id").primaryKey(),
+    employeeId: integer("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    status: attendanceStatusEnum("status").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("attendance_employee_date").on(t.employeeId, t.date)],
+);
+
 export type Employee = typeof employees.$inferSelect;
 export type NewEmployee = typeof employees.$inferInsert;
 export type Payslip = typeof payslips.$inferSelect;
 export type PayrollRun = typeof payrollRuns.$inferSelect;
 export type User = typeof users.$inferSelect;
+export type LeaveType = typeof leaveTypes.$inferSelect;
+export type LeaveRequest = typeof leaveRequests.$inferSelect;
+export type Holiday = typeof holidays.$inferSelect;
+export type StatutorySettings = typeof statutorySettings.$inferSelect;
+export type TaxYear = typeof taxYears.$inferSelect;

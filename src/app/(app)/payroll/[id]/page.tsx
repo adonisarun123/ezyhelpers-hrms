@@ -4,8 +4,8 @@ import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Flash } from "@/components/flash";
 import { requireAdmin } from "@/lib/auth";
-import { categoryLabel, num, periodLabel, rupees } from "@/lib/format";
-import { deleteRunAction, finalizeAction, recalculateAction } from "../actions";
+import { categoryLabel, num, num1, periodLabel, rupees } from "@/lib/format";
+import { deleteRunAction, finalizeAction, loadAttendanceLopAction, recalculateAction } from "../actions";
 
 export default async function PayrollRun({ params, searchParams }: PageProps<"/payroll/[id]">) {
   await requireAdmin();
@@ -17,6 +17,10 @@ export default async function PayrollRun({ params, searchParams }: PageProps<"/p
   const slips = await db.select().from(schema.payslips)
     .where(eq(schema.payslips.runId, id)).orderBy(asc(schema.payslips.empCode));
   const draft = run.status === "draft";
+  const statutoryIssues = [
+    ...slips.filter((s) => s.pfEmployee > 0 && !s.uan).map((s) => `${s.empCode} ${s.name}: PF is deducted but there is no UAN, so they are left out of the ECR file.`),
+    ...slips.filter((s) => s.esiEmployee > 0 && !s.esiNumber).map((s) => `${s.empCode} ${s.name}: ESI is deducted but there is no ESI IP number, so they are left out of the ESIC file.`),
+  ];
   const sum = (k: keyof (typeof slips)[number]) => slips.reduce((a, s) => a + (s[k] as number), 0);
 
   const totals = [
@@ -42,9 +46,9 @@ export default async function PayrollRun({ params, searchParams }: PageProps<"/p
         )}
       </div>
       <Flash error={error} ok={ok} />
-      {draft && run.warnings && (
+      {run.warnings && (
         <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <div className="mb-1 font-medium">Check before finalizing</div>
+          <div className="mb-1 font-medium">{draft ? "Check before finalizing" : "Notes from the last calculation"}</div>
           <ul className="list-disc space-y-1 pl-5">
             {run.warnings.split("\n").map((w, i) => <li key={i}>{w}</li>)}
           </ul>
@@ -78,9 +82,9 @@ export default async function PayrollRun({ params, searchParams }: PageProps<"/p
                 <tr key={s.id}>
                   <td><div className="font-medium">{s.name}</div><div className="text-xs text-slate-500">{s.empCode} · {categoryLabel(s.category)}</div></td>
                   <td>{draft
-                    ? <input className="input w-20" type="number" min={0} max={s.daysInMonth} name={`lop_${s.employeeId}`} defaultValue={s.lopDays} />
-                    : s.lopDays}</td>
-                  <td>{s.paidDays}/{s.daysInMonth}</td>
+                    ? <input className="input w-20" type="number" min={0} step={0.5} max={s.daysInMonth} name={`lop_${s.employeeId}`} defaultValue={s.lopDays} />
+                    : num1(s.lopDays)}</td>
+                  <td>{num1(s.paidDays)}/{s.daysInMonth}</td>
                   <td className="text-right">{num(s.gross)}</td>
                   <td className="text-right">{num(s.pfEmployee)}</td>
                   <td className="text-right">{num(s.esiEmployee)}</td>
@@ -93,8 +97,32 @@ export default async function PayrollRun({ params, searchParams }: PageProps<"/p
             </tbody>
           </table>
         </div>
-        {draft && <button className="btn-secondary" type="submit">Recalculate with these LOP days</button>}
+        {draft && (
+          <div className="flex flex-wrap gap-2">
+            <button className="btn-secondary" type="submit">Recalculate with these LOP days</button>
+            <button className="btn-secondary" type="submit" formAction={loadAttendanceLopAction.bind(null, id)}>
+              Load LOP from attendance and leave
+            </button>
+          </div>
+        )}
       </form>
+
+      <section className="card space-y-3 p-5">
+        <h2 className="font-semibold">Statutory files</h2>
+        <p className="text-sm text-slate-500">
+          Upload files for the EPFO and ESIC portals. {draft && "This run is still a draft; finalize it before you upload."}
+          Check the column layout against the current portal templates before the first upload.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <a className="btn-secondary" href={`/payroll/${id}/ecr`}>Download EPF ECR (.txt)</a>
+          <a className="btn-secondary" href={`/payroll/${id}/esic`}>Download ESIC contribution (.xlsx)</a>
+        </div>
+        {statutoryIssues.length > 0 && (
+          <ul className="list-disc space-y-1 pl-5 text-sm text-amber-800">
+            {statutoryIssues.map((w) => <li key={w}>{w}</li>)}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

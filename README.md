@@ -4,12 +4,14 @@ EzyHelpers' own HR and payroll system: employees, India payroll and payslips.
 Built from scratch with Next.js and Postgres, designed to run on Vercel with a
 managed Postgres database (Neon). No third-party HRMS code is included.
 
-> **Statutory rates are drafts.** Every PF, ESI, Professional Tax and
-> income-tax number lives in [`src/lib/payroll/rules.ts`](src/lib/payroll/rules.ts),
-> each marked `VERIFY`. A chartered accountant must check them before real
-> salaries are processed, and again whenever the government changes a rate.
+> **HR enters the statutory rates.** PF, ESI, Professional Tax and income-tax
+> slabs are entered on the **Settings** page and stored in the database;
+> payroll will not run until they are filled in. The suggestions shown there
+> (from [`src/lib/payroll/rules.ts`](src/lib/payroll/rules.ts)) are drafts: a
+> chartered accountant must confirm the values before real salaries are paid,
+> and HR updates them whenever the government changes a rate.
 
-## What Phase 1 does
+## What it does
 
 - **Employees** with a staff category (office staff or field helper) and a
   payroll status. Staff marked *not on payroll* never get a salary slip; the
@@ -25,14 +27,25 @@ managed Postgres database (Neon). No third-party HRMS code is included.
   - TDS on the new tax regime, projected over the financial year with opening balances
 - **Payslip PDFs** and **employee self-service** (staff see their own finalized payslips).
 - **Roles**: HR admin and employee.
+- **Settings**: statutory rates with a "checked by CA" record, income-tax slabs per
+  financial year, holidays, weekly off days and leave types.
+- **Attendance**: daily register (present, absent, half day); unmarked working days
+  count as present. Monthly summary of loss-of-pay days.
+- **Leave**: leave types with yearly allowances, employee applications, HR approval,
+  HR recording leave for staff without a login, balances.
+- **Payroll uses attendance**: a run loads loss-of-pay days from attendance and leave
+  (absent, half days, unpaid leave, days before joining or after exit).
+- **Statutory files**: EPF ECR text file and ESIC monthly contribution spreadsheet per
+  payroll run. Check the layouts against the current portal templates before the
+  first upload.
 
 ## Roadmap
 
 | Phase | Scope |
 | --- | --- |
-| 1 | Employees, payroll, payslips, self-service login *(this)* |
-| 2 | Attendance and leave, feeding loss-of-pay days into payroll |
-| 3 | EPF ECR file, ESIC contribution upload, bank transfer file, reports |
+| 1 | Employees, payroll, payslips, self-service login *(done)* |
+| 2 | Settings for rates, attendance and leave feeding payroll, EPF ECR and ESIC files *(done)* |
+| 3 | Bank transfer file, reports, staff self check-in |
 | 4 | Form 16 / 24Q support, investment declarations, audit log |
 
 ## Running locally

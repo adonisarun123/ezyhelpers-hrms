@@ -2,6 +2,8 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Employee } from "@/db/schema";
+import { monthSummaries } from "../attendance";
+import { loadRules } from "../settings";
 import { computePayslip, financialYearOf } from "./engine";
 
 const { employees, payrollRuns, payslips } = schema;
@@ -66,9 +68,14 @@ function eligibleOn(e: Employee, year: number, month: number) {
 
 /**
  * (Re)computes every payslip in a draft run. lopDays maps employee id to
- * loss-of-pay days; employees not in the map keep their previous LOP.
+ * loss-of-pay days. Otherwise, with fromAttendance, LOP comes from the
+ * attendance and leave records; without it, employees keep their previous LOP.
  */
-export async function calculateRun(runId: number, lopDays: Record<number, number> = {}) {
+export async function calculateRun(
+  runId: number,
+  lopDays: Record<number, number> = {},
+  opts: { fromAttendance?: boolean } = {},
+) {
   const run = await db.query.payrollRuns.findFirst({ where: eq(payrollRuns.id, runId) });
   if (!run) throw new Error("Payroll run not found");
   if (run.status !== "draft") throw new Error("This payroll run is already finalized");
@@ -79,13 +86,15 @@ export async function calculateRun(runId: number, lopDays: Record<number, number
   const staff = (await db.select().from(employees)).filter((e) =>
     eligibleOn(e, run.year, run.month),
   );
+  const rules = await loadRules(financialYearOf(run.year, run.month));
+  const fromAttendance = opts.fromAttendance ? await monthSummaries(staff, run.year, run.month) : null;
 
   const errors: string[] = [];
   const warnings: string[] = [];
   await db.transaction(async (tx) => {
     await tx.delete(payslips).where(eq(payslips.runId, runId));
     for (const e of staff) {
-      const lop = lopDays[e.id] ?? prevLop.get(e.id) ?? 0;
+      const lop = lopDays[e.id] ?? fromAttendance?.get(e.id)?.lop ?? prevLop.get(e.id) ?? 0;
       try {
         const ytd = await ytdFor(e, run.year, run.month);
         const c = computePayslip(
@@ -98,9 +107,11 @@ export async function calculateRun(runId: number, lopDays: Record<number, number
             esiMode: e.esiMode,
             ptApplicable: e.ptApplicable,
             tdsApplicable: e.tdsApplicable,
+            dateOfBirth: e.dateOfBirth,
           },
           { year: run.year, month: run.month, lopDays: lop },
           ytd,
+          rules,
         );
         if (ytd.warning && c.projectedAnnualTax > 0) warnings.push(`${e.empCode} ${e.name}: ${ytd.warning}`);
         await tx.insert(payslips).values({
@@ -122,6 +133,8 @@ export async function calculateRun(runId: number, lopDays: Record<number, number
           special: c.special,
           gross: c.gross,
           pfWage: c.pfWage,
+          epsWage: c.epsWage,
+          edliWage: c.edliWage,
           pfEmployee: c.pfEmployee,
           pfEmployerEps: c.pfEmployerEps,
           pfEmployerEpf: c.pfEmployerEpf,
@@ -161,7 +174,11 @@ export async function createRun(year: number, month: number) {
     });
     return { run: found!, created: false };
   }
-  await calculateRun(run.id);
+  try {
+    await calculateRun(run.id, {}, { fromAttendance: true });
+  } catch (err) {
+    await db.update(payrollRuns).set({ warnings: (err as Error).message }).where(eq(payrollRuns.id, run.id));
+  }
   return { run, created: true };
 }
 

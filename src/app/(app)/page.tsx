@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { desc } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { periodLabel } from "@/lib/format";
+import { getStatutorySettings, missingRates } from "@/lib/settings";
 
 export default async function Dashboard() {
   const session = await requireSession();
@@ -17,6 +18,11 @@ export default async function Dashboard() {
     .from(schema.payrollRuns)
     .orderBy(desc(schema.payrollRuns.year), desc(schema.payrollRuns.month))
     .limit(3);
+
+  const settings = await getStatutorySettings();
+  const missing = missingRates(settings);
+  const pendingLeave = (await db.select({ id: schema.leaveRequests.id }).from(schema.leaveRequests)
+    .where(eq(schema.leaveRequests.status, "pending"))).length;
 
   const stats = [
     { label: "Active staff", value: active.length },
@@ -57,10 +63,20 @@ export default async function Dashboard() {
           </ul>
         )}
       </div>
-      <p className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-        Statutory rates (PF, ESI, Karnataka PT, income tax) are drafts until a chartered accountant
-        verifies them. Do not pay real salaries from this system before that review.
-      </p>
+      {pendingLeave > 0 && (
+        <Link href="/leave" className="block rounded-md border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800 hover:underline">
+          {pendingLeave} leave request{pendingLeave === 1 ? "" : "s"} waiting for approval
+        </Link>
+      )}
+      {missing.length > 0 ? (
+        <Link href="/settings" className="block rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 hover:underline">
+          Enter the PF, ESI, PT and income-tax rates in Settings before running payroll.
+        </Link>
+      ) : !settings.verifiedBy ? (
+        <Link href="/settings" className="block rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 hover:underline">
+          Statutory rates have not been marked as checked by a chartered accountant. Do not pay real salaries before that.
+        </Link>
+      ) : null}
     </div>
   );
 }

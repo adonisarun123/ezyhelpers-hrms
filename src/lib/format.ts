@@ -12,3 +12,6 @@ export const periodLabel = (year: number, month: number) => `${MONTHS[month - 1]
 
 export const categoryLabel = (c: string) =>
   c === "field_helper" ? "Field helper" : "Office staff";
+
+/** Days with at most one decimal: 28.5, 30 */
+export const num1 = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));

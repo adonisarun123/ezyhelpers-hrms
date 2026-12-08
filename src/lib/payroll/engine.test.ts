@@ -7,7 +7,7 @@ import {
   splitGross,
   type SalaryInput,
 } from "./engine";
-import { taxRulesFor } from "./rules";
+import { defaultRules, defaultTaxYear } from "./rules";
 
 const base: SalaryInput = {
   payrollStatus: "on_payroll",
@@ -19,18 +19,25 @@ const base: SalaryInput = {
   ptApplicable: true,
   tdsApplicable: true,
 };
+const ZERO = { grossPaid: 0, tdsDeducted: 0 };
+const calc = (
+  s: SalaryInput,
+  p: { year: number; month: number; lopDays: number },
+  ytd = ZERO,
+  rules = defaultRules(p.month >= 4 ? p.year : p.year - 1),
+) => computePayslip(s, p, ytd, rules);
 const nov2026 = { year: 2026, month: 11, lopDays: 0 };
 
 describe("off-payroll staff", () => {
   it("never get a payslip", () => {
     expect(() =>
-      computePayslip({ ...base, payrollStatus: "off_payroll" }, nov2026),
+      calc({ ...base, payrollStatus: "off_payroll" }, nov2026),
     ).toThrow(OffPayrollError);
   });
 });
 
 describe("field helper on fixed ₹18,000", () => {
-  const p = computePayslip(base, nov2026);
+  const p = calc(base, nov2026);
   it("pays PF at 12% of basic", () => expect(p.pfEmployee).toBe(1200));
   it("splits employer PF into EPS and EPF", () => {
     expect(p.pfEmployerEps).toBe(833);
@@ -47,7 +54,7 @@ describe("field helper on fixed ₹18,000", () => {
 
 describe("office staff on ₹60,000", () => {
   const s = { ...base, ...splitGross(60000) };
-  const p = computePayslip(s, nov2026);
+  const p = calc(s, nov2026);
   it("caps PF wages at ₹15,000", () => {
     expect(p.pfWage).toBe(15000);
     expect(p.pfEmployee).toBe(1800);
@@ -57,25 +64,25 @@ describe("office staff on ₹60,000", () => {
   it("is outside ESI", () => expect(p.esiEmployee).toBe(0));
   it("pays ₹200 PT, ₹300 in February", () => {
     expect(p.pt).toBe(200);
-    expect(computePayslip(s, { year: 2027, month: 2, lopDays: 0 }).pt).toBe(300);
+    expect(calc(s, { year: 2027, month: 2, lopDays: 0 }).pt).toBe(300);
   });
   it("pays no TDS at ₹7.2 lakh a year (rebate)", () => expect(p.tds).toBe(0));
 });
 
 describe("loss of pay", () => {
   it("prorates earnings by paid days", () => {
-    const p = computePayslip(base, { year: 2026, month: 11, lopDays: 3 });
+    const p = calc(base, { year: 2026, month: 11, lopDays: 3 });
     expect(p.paidDays).toBe(27);
     expect(p.basic).toBe(9000);
     expect(p.gross).toBe(16200);
   });
   it("rejects impossible LOP", () => {
-    expect(() => computePayslip(base, { year: 2026, month: 2, lopDays: 29 })).toThrow();
+    expect(() => calc(base, { year: 2026, month: 2, lopDays: 29 })).toThrow();
   });
 });
 
 describe("new regime tax", () => {
-  const r = taxRulesFor(2026);
+  const r = defaultTaxYear(2026);
   it("is nil up to ₹12 lakh taxable", () => expect(annualTax(1200000, r)).toBe(0));
   it("applies marginal relief just above ₹12 lakh", () => {
     expect(annualTax(1210000, r)).toBe(Math.round(10000 * 1.04));
@@ -86,21 +93,42 @@ describe("new regime tax", () => {
   });
   it("spreads annual tax over the financial year", () => {
     const s = { ...base, ...splitGross(200000) }; // ₹24L a year
-    const april = computePayslip(s, { year: 2026, month: 4, lopDays: 0 });
+    const april = calc(s, { year: 2026, month: 4, lopDays: 0 });
     const tax = annualTax(2400000 - 75000, r);
     expect(april.projectedAnnualTax).toBe(tax);
     expect(april.tds).toBe(Math.round(tax / 12));
   });
   it("trues up using tax already deducted", () => {
     const s = { ...base, ...splitGross(200000) };
-    const p = computePayslip(s, { year: 2027, month: 3, lopDays: 0 }, {
+    const p = calc(s, { year: 2027, month: 3, lopDays: 0 }, {
       grossPaid: 200000 * 11,
       tdsDeducted: 0,
     });
     expect(p.tds).toBe(p.projectedAnnualTax);
   });
-  it("refuses a year with no configured slabs", () => {
-    expect(() => computePayslip(base, { year: 2030, month: 5, lopDays: 0 })).toThrow(/CA confirms/);
+  it("refuses a month whose tax year has no slabs", () => {
+    const rules = { ...defaultRules(2026), tax: null };
+    expect(() => calc(base, { year: 2030, month: 5, lopDays: 0 }, ZERO, rules)).toThrow(/Settings/);
+  });
+});
+
+describe("half days and EPS age limit", () => {
+  it("prorates a half-day LOP", () => {
+    const p = calc(base, { year: 2026, month: 11, lopDays: 1.5 });
+    expect(p.paidDays).toBe(28.5);
+    expect(p.basic).toBe(9500);
+  });
+  it("stops EPS at 58, moving the employer share to EPF", () => {
+    const p = calc({ ...base, dateOfBirth: "1968-11-01" }, nov2026);
+    expect(p.epsWage).toBe(0);
+    expect(p.pfEmployerEps).toBe(0);
+    expect(p.pfEmployerEpf).toBe(1200);
+    const younger = calc({ ...base, dateOfBirth: "1968-11-02" }, nov2026);
+    expect(younger.pfEmployerEps).toBe(833);
+  });
+  it("rounds ESI up without floating-point drift", () => {
+    const p = calc({ ...base, basic: 10000, hra: 4000, special: 6000 }, nov2026);
+    expect(p.esiEmployee).toBe(150); // 20000 × 0.75%
   });
 });
 

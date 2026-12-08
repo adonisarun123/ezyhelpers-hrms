@@ -9,15 +9,21 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     ? [
         { href: "/", label: "Dashboard" },
         { href: "/employees", label: "Employees" },
+        { href: "/attendance", label: "Attendance" },
+        { href: "/leave", label: "Leave" },
         { href: "/payroll", label: "Payroll" },
+        { href: "/settings", label: "Settings" },
       ]
-    : [{ href: "/me", label: "My payslips" }];
+    : [
+        { href: "/me", label: "My payslips" },
+        { href: "/me/leave", label: "My leave" },
+      ];
   return (
     <div className="min-h-screen">
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl items-center gap-6 px-4 py-3">
           <Link href="/" className="font-semibold text-brand-700">EzyHelpers HRMS</Link>
-          <nav className="flex gap-4 text-sm">
+          <nav className="flex flex-wrap gap-4 text-sm">
             {links.map((l) => (
               <Link key={l.href} href={l.href} className="text-slate-600 hover:text-brand-700">
                 {l.label}
