@@ -25,7 +25,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm text-slate-500">
-            <span className="hidden sm:inline">{session.email}</span>
+            <Link href="/account" className="hidden hover:text-brand-700 sm:inline">{session.email}</Link>
             <form action={logoutAction}>
               <button className="text-slate-600 hover:text-red-700" type="submit">Sign out</button>
             </form>
