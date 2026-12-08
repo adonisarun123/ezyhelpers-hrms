@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  customType,
+  index,
   date,
   doublePrecision,
   integer,
@@ -216,3 +218,172 @@ export type LeaveRequest = typeof leaveRequests.$inferSelect;
 export type Holiday = typeof holidays.$inferSelect;
 export type StatutorySettings = typeof statutorySettings.$inferSelect;
 export type TaxYear = typeof taxYears.$inferSelect;
+
+/* ───────────────────────────── Hiring (ATS) ───────────────────────────── */
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+
+export const jobStatusEnum = pgEnum("job_status", ["draft", "open", "on_hold", "closed"]);
+export const stageKindEnum = pgEnum("stage_kind", ["active", "hired", "rejected"]);
+export const applicationStatusEnum = pgEnum("application_status", ["active", "hired", "rejected", "withdrawn"]);
+export const interviewModeEnum = pgEnum("interview_mode", ["in_person", "phone", "video"]);
+export const interviewStatusEnum = pgEnum("interview_status", ["scheduled", "completed", "cancelled", "no_show"]);
+export const offerStatusEnum = pgEnum("offer_status", ["draft", "sent", "accepted", "declined", "withdrawn"]);
+
+/** Pipeline columns shared by every job. HR can rename, add and reorder them. */
+export const hiringStages = pgTable("hiring_stages", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  position: integer("position").notNull(),
+  /** "hired" and "rejected" stages close the application. */
+  kind: stageKindEnum("kind").notNull().default("active"),
+});
+
+/** Where candidates come from (Naukri, LinkedIn, referral…). Editable by HR. */
+export const candidateSources = pgTable("candidate_sources", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  active: boolean("active").notNull().default(true),
+});
+
+export const jobOpenings = pgTable("job_openings", {
+  id: serial("id").primaryKey(),
+  title: text("title").notNull(),
+  department: text("department"),
+  location: text("location"),
+  category: staffCategoryEnum("category").notNull().default("office_staff"),
+  employmentType: text("employment_type").notNull().default("Full time"),
+  openings: integer("openings").notNull().default(1),
+  experienceMin: doublePrecision("experience_min"),
+  experienceMax: doublePrecision("experience_max"),
+  salaryMin: integer("salary_min"),
+  salaryMax: integer("salary_max"),
+  description: text("description"),
+  skills: text("skills").array().notNull().default(sql`'{}'::text[]`),
+  hiringManager: text("hiring_manager"),
+  status: jobStatusEnum("status").notNull().default("open"),
+  /** Show on the public careers page with an apply form. */
+  publicApply: boolean("public_apply").notNull().default(false),
+  targetDate: date("target_date"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+});
+
+export const candidates = pgTable("candidates", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email"),
+  phone: text("phone"),
+  /** Lower-cased email and last 10 digits of the phone, used to find duplicates. */
+  emailKey: text("email_key"),
+  phoneKey: text("phone_key"),
+  location: text("location"),
+  currentCompany: text("current_company"),
+  currentTitle: text("current_title"),
+  experienceYears: doublePrecision("experience_years"),
+  currentCtc: integer("current_ctc"),
+  expectedCtc: integer("expected_ctc"),
+  noticeDays: integer("notice_days"),
+  skills: text("skills").array().notNull().default(sql`'{}'::text[]`),
+  tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+  source: text("source"),
+  sourceDetail: text("source_detail"),
+  /** Overall rating 1-5 given by HR. */
+  rating: integer("rating"),
+  linkedinUrl: text("linkedin_url"),
+  /** Plain text pulled out of the CV, for search. */
+  resumeText: text("resume_text"),
+  employeeId: integer("employee_id").references(() => employees.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("candidates_email_key").on(t.emailKey), index("candidates_phone_key").on(t.phoneKey)]);
+
+export const candidateFiles = pgTable("candidate_files", {
+  id: serial("id").primaryKey(),
+  candidateId: integer("candidate_id").notNull().references(() => candidates.id, { onDelete: "cascade" }),
+  fileName: text("file_name").notNull(),
+  mimeType: text("mime_type").notNull(),
+  size: integer("size").notNull(),
+  sha256: text("sha256").notNull(),
+  data: bytea("data").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const applications = pgTable(
+  "applications",
+  {
+    id: serial("id").primaryKey(),
+    candidateId: integer("candidate_id").notNull().references(() => candidates.id, { onDelete: "cascade" }),
+    jobId: integer("job_id").notNull().references(() => jobOpenings.id, { onDelete: "cascade" }),
+    stageId: integer("stage_id").notNull().references(() => hiringStages.id),
+    status: applicationStatusEnum("status").notNull().default("active"),
+    source: text("source"),
+    rejectReason: text("reject_reason"),
+    appliedAt: timestamp("applied_at", { withTimezone: true }).notNull().defaultNow(),
+    stageChangedAt: timestamp("stage_changed_at", { withTimezone: true }).notNull().defaultNow(),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("applications_candidate_job").on(t.candidateId, t.jobId)],
+);
+
+/** Timeline of everything that happened to a candidate: stage moves, notes, emails. */
+export const candidateEvents = pgTable("candidate_events", {
+  id: serial("id").primaryKey(),
+  candidateId: integer("candidate_id").notNull().references(() => candidates.id, { onDelete: "cascade" }),
+  applicationId: integer("application_id").references(() => applications.id, { onDelete: "cascade" }),
+  /** stage | note | email | interview | offer | created | merged */
+  type: text("type").notNull(),
+  fromStageId: integer("from_stage_id"),
+  toStageId: integer("to_stage_id"),
+  text: text("text"),
+  userEmail: text("user_email"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const interviews = pgTable("interviews", {
+  id: serial("id").primaryKey(),
+  applicationId: integer("application_id").notNull().references(() => applications.id, { onDelete: "cascade" }),
+  round: text("round").notNull().default("Interview"),
+  scheduledAt: timestamp("scheduled_at", { withTimezone: true }).notNull(),
+  durationMin: integer("duration_min").notNull().default(30),
+  mode: interviewModeEnum("mode").notNull().default("in_person"),
+  location: text("location"),
+  interviewers: text("interviewers"),
+  status: interviewStatusEnum("status").notNull().default("scheduled"),
+  rating: integer("rating"),
+  /** strong_yes | yes | no | strong_no */
+  recommendation: text("recommendation"),
+  feedback: text("feedback"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const offers = pgTable("offers", {
+  id: serial("id").primaryKey(),
+  applicationId: integer("application_id").notNull().references(() => applications.id, { onDelete: "cascade" }),
+  designation: text("designation").notNull(),
+  /** Annual CTC in whole rupees. */
+  ctcAnnual: integer("ctc_annual").notNull(),
+  joiningDate: date("joining_date"),
+  expiresOn: date("expires_on"),
+  status: offerStatusEnum("status").notNull().default("draft"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+  respondedAt: timestamp("responded_at", { withTimezone: true }),
+});
+
+export const emailTemplates = pgTable("email_templates", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  subject: text("subject").notNull(),
+  body: text("body").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type HiringStage = typeof hiringStages.$inferSelect;
+export type JobOpening = typeof jobOpenings.$inferSelect;
+export type Candidate = typeof candidates.$inferSelect;
+export type Application = typeof applications.$inferSelect;
+export type Interview = typeof interviews.$inferSelect;
+export type Offer = typeof offers.$inferSelect;
+export type EmailTemplate = typeof emailTemplates.$inferSelect;
