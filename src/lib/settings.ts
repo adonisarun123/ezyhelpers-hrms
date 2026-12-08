@@ -1,0 +1,62 @@
+import "server-only";
+import { eq } from "drizzle-orm";
+import { db, schema } from "@/db";
+import type { StatutorySettings } from "@/db/schema";
+import type { StatutoryRules, TaxYearRules } from "./payroll/rules";
+
+export async function getStatutorySettings(): Promise<StatutorySettings> {
+  const row = await db.query.statutorySettings.findFirst({ where: eq(schema.statutorySettings.id, 1) });
+  if (row) return row;
+  const [created] = await db.insert(schema.statutorySettings).values({ id: 1 }).onConflictDoNothing().returning();
+  return created ?? (await db.query.statutorySettings.findFirst({ where: eq(schema.statutorySettings.id, 1) }))!;
+}
+
+/** Names of the statutory fields HR has not filled in yet. */
+export function missingRates(s: StatutorySettings): string[] {
+  const fields: [keyof StatutorySettings, string][] = [
+    ["pfEmployeePct", "PF employee %"], ["pfEmployerPct", "PF employer %"], ["pfEpsPct", "EPS %"],
+    ["pfWageCeiling", "PF wage ceiling"], ["pfEdliPct", "EDLI %"], ["pfAdminPct", "PF admin charges %"],
+    ["pfEpsAgeLimit", "EPS age limit"], ["esiWageLimit", "ESI wage limit"], ["esiEmployeePct", "ESI employee %"],
+    ["esiEmployerPct", "ESI employer %"], ["ptThreshold", "PT threshold"], ["ptMonthly", "PT monthly amount"],
+    ["ptFebruary", "PT February amount"],
+  ];
+  return fields.filter(([k]) => s[k] === null || s[k] === undefined).map(([, l]) => l);
+}
+
+export async function getTaxYear(fyStart: number): Promise<TaxYearRules | null> {
+  const t = await db.query.taxYears.findFirst({ where: eq(schema.taxYears.fyStart, fyStart) });
+  if (!t) return null;
+  return {
+    fyStart: t.fyStart,
+    standardDeduction: t.standardDeduction,
+    rebateIncomeLimit: t.rebateIncomeLimit,
+    rebateMax: t.rebateMax,
+    cessRate: t.cessPct / 100,
+    surchargeThreshold: t.surchargeThreshold,
+    slabs: t.slabs.map((s) => ({ upTo: s.upTo, rate: s.ratePct / 100 })),
+  };
+}
+
+/** Rules for payroll in a financial year; throws a readable error if any rate is missing. */
+export async function loadRules(fyStart: number): Promise<StatutoryRules> {
+  const s = await getStatutorySettings();
+  const missing = missingRates(s);
+  if (missing.length) {
+    throw new Error(`Statutory rates are not filled in yet (${missing.join(", ")}). Enter them in Settings.`);
+  }
+  const pct = (n: number | null) => (n as number) / 100;
+  return {
+    pf: {
+      employeeRate: pct(s.pfEmployeePct),
+      employerRate: pct(s.pfEmployerPct),
+      epsRate: pct(s.pfEpsPct),
+      wageCeiling: s.pfWageCeiling!,
+      edliRate: pct(s.pfEdliPct),
+      adminRate: pct(s.pfAdminPct),
+      epsAgeLimit: s.pfEpsAgeLimit!,
+    },
+    esi: { wageLimit: s.esiWageLimit!, employeeRate: pct(s.esiEmployeePct), employerRate: pct(s.esiEmployerPct) },
+    pt: { threshold: s.ptThreshold!, monthly: s.ptMonthly!, february: s.ptFebruary! },
+    tax: await getTaxYear(fyStart),
+  };
+}
