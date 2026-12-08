@@ -1,9 +1,10 @@
-import { eq } from "drizzle-orm";
+import { and, arrayContains, eq, lt } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Sidebar, type NavItem } from "@/components/sidebar";
 import { allowed, requireSession } from "@/lib/auth";
 import { roleLabels } from "@/lib/permissions";
 import { teamIds } from "@/lib/team";
+import { before } from "./hiring/fmt";
 import { logoutAction } from "../login/actions";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
@@ -33,6 +34,12 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         .where(eq(schema.leaveRequests.status, "pending"))).filter((r) => ids.has(r.e) && r.e !== session.employeeId).length
       : 0;
     items.push({ href: "/team", label: "My team", icon: "users", badge: pending });
+  }
+  if (has("interviews")) {
+    const due = (await db.select({ id: schema.interviews.id }).from(schema.interviews)
+      .where(and(arrayContains(schema.interviews.panelUserIds, [session.userId]), eq(schema.interviews.status, "scheduled"),
+        lt(schema.interviews.scheduledAt, before(2 * 3600_000))))).length;
+    items.push({ href: "/interviews", label: "My interviews", icon: "briefcase", badge: due });
   }
   if (has("settings")) items.push({ href: "/settings", label: "Settings", icon: "cog" });
   else if (has("users")) items.push({ href: "/settings/users", label: "Users and roles", icon: "cog" });

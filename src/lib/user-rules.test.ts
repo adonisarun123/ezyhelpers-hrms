@@ -10,7 +10,9 @@ const form = (entries: [string, string][]) => {
 
 describe("permissions", () => {
   it("combines roles", () => {
-    expect(can(["hr"], "users")).toBe(false);
+    expect(can(["hr"], "users")).toBe(true);
+    expect(can(["manager"], "interviews")).toBe(true);
+    expect(can(["manager"], "hiring")).toBe(false);
     expect(can(["admin"], "users")).toBe(true);
     expect(can(["manager", "staff"], "team")).toBe(true);
     expect(can(["manager", "staff"], "payroll")).toBe(false);
@@ -54,5 +56,15 @@ describe("admin safety", () => {
     expect(checkAdminSafety({ ...base, willBeAdmin: false, otherActiveAdmins: 2 })).toMatch(/own Admin/);
     expect(checkAdminSafety({ ...base, targetId: 2, willBeAdmin: false })).toMatch(/at least one/);
     expect(checkAdminSafety({ ...base, targetId: 2, willBeAdmin: false, otherActiveAdmins: 1 })).toBeNull();
+  });
+});
+
+describe("HR managing users", () => {
+  it("cannot touch Admins or create them", async () => {
+    const { checkActorMayEdit } = await import("./user-rules");
+    expect(checkActorMayEdit(["hr"], [], ["manager", "staff"])).toBeNull();
+    expect(checkActorMayEdit(["hr"], [], ["admin"])).toMatch(/Admin role/);
+    expect(checkActorMayEdit(["hr"], ["admin"], ["admin"])).toMatch(/Admin's login/);
+    expect(checkActorMayEdit(["admin"], ["admin"], ["hr"])).toBeNull();
   });
 });

@@ -20,6 +20,7 @@ export default async function EditUser({ params, searchParams }: PageProps<"/set
   if (!user) notFound();
   const [employees, team] = await Promise.all([employeeOptions(id), teamIds(id)]);
   const self = session.userId === id;
+  const readOnly = !session.roles.includes("admin") && cleanRoles(user.roles).includes("admin");
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -29,6 +30,9 @@ export default async function EditUser({ params, searchParams }: PageProps<"/set
         back={{ href: "/settings/users", label: "Users and roles" }}
       />
       <Flash error={error} ok={ok} />
+      {readOnly ? (
+        <div className="card p-5 text-sm text-slate-600">This is an Admin login. Only an Admin can change it.</div>
+      ) : (<>
       <UserForm
         key={`${user.id}-${String(user.roles)}-${user.employeeId}-${team.join(",")}`}
         action={updateUser.bind(null, id)}
@@ -36,6 +40,7 @@ export default async function EditUser({ params, searchParams }: PageProps<"/set
         initial={{ name: user.name, email: user.email, roles: cleanRoles(user.roles), employeeId: user.employeeId, team }}
         isNew={false}
         submitLabel="Save changes"
+        canGrantAdmin={session.roles.includes("admin")}
       />
 
       <form action={resetPassword.bind(null, id)} className="card space-y-3 p-5">
@@ -59,6 +64,7 @@ export default async function EditUser({ params, searchParams }: PageProps<"/set
           </form>
         </section>
       )}
+      </>)}
     </div>
   );
 }

@@ -449,6 +449,8 @@ export const interviews = pgTable("interviews", {
   mode: interviewModeEnum("mode").notNull().default("in_person"),
   location: text("location"),
   interviewers: text("interviewers"),
+  /** Logins on the interview panel; they see it under My interviews and can give feedback. */
+  panelUserIds: integer("panel_user_ids").array().notNull().default(sql`'{}'::int[]`),
   status: interviewStatusEnum("status").notNull().default("scheduled"),
   rating: integer("rating"),
   /** strong_yes | yes | no | strong_no */

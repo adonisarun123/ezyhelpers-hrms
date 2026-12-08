@@ -6,7 +6,7 @@ import { db, schema } from "@/db";
 import { audit } from "@/lib/audit";
 import { hashPassword, requirePermission } from "@/lib/auth";
 import { cleanRoles, legacyRole, roleLabels } from "@/lib/permissions";
-import { checkAdminSafety, checkUserInput, parseUserForm, type UserInput } from "@/lib/user-rules";
+import { checkActorMayEdit, checkAdminSafety, checkUserInput, parseUserForm, type UserInput } from "@/lib/user-rules";
 
 function go(path: string, q: string): never {
   redirect(`${path}${path.includes("?") ? "&" : "?"}${q}`);
@@ -45,10 +45,10 @@ function fields(u: UserInput) {
 }
 
 export async function createUser(fd: FormData) {
-  await requirePermission("users");
+  const session = await requirePermission("users");
   const path = "/settings/users/new";
   const u = parseUserForm(fd);
-  const problem = checkUserInput(u);
+  const problem = checkUserInput(u) ?? checkActorMayEdit(session.roles, [], u.roles);
   if (problem) fail(path, problem);
   const password = String(fd.get("password") ?? "");
   if (password.length < 8) fail(path, "The first password must be at least 8 characters.");
@@ -76,9 +76,9 @@ export async function updateUser(id: number, fd: FormData) {
   const prev = await db.query.users.findFirst({ where: eq(schema.users.id, id) });
   if (!prev) fail("/settings/users", "User not found.");
   const u = parseUserForm(fd);
-  const problem = checkUserInput(u);
-  if (problem) fail(path, problem);
   const prevRoles = cleanRoles(prev.roles);
+  const problem = checkUserInput(u) ?? checkActorMayEdit(session.roles, prevRoles, u.roles);
+  if (problem) fail(path, problem);
   const safety = checkAdminSafety({
     actorId: session.userId, targetId: id,
     wasAdmin: prevRoles.includes("admin") && prev.active,
@@ -106,10 +106,12 @@ export async function updateUser(id: number, fd: FormData) {
 }
 
 export async function resetPassword(id: number, fd: FormData) {
-  await requirePermission("users");
+  const session = await requirePermission("users");
   const path = `/settings/users/${id}`;
   const user = await db.query.users.findFirst({ where: eq(schema.users.id, id) });
   if (!user) fail("/settings/users", "User not found.");
+  const denied = checkActorMayEdit(session.roles, cleanRoles(user.roles));
+  if (denied) fail(path, denied);
   const password = String(fd.get("password") ?? "");
   if (password.length < 8) fail(path, "The new password must be at least 8 characters.");
   await db.update(schema.users).set({ passwordHash: await hashPassword(password) }).where(eq(schema.users.id, id));
@@ -122,6 +124,8 @@ export async function setUserActive(id: number, active: boolean) {
   const path = `/settings/users/${id}`;
   const user = await db.query.users.findFirst({ where: eq(schema.users.id, id) });
   if (!user) fail("/settings/users", "User not found.");
+  const denied = checkActorMayEdit(session.roles, cleanRoles(user.roles));
+  if (denied) fail(path, denied);
   const isAdmin = cleanRoles(user.roles).includes("admin");
   const safety = checkAdminSafety({
     actorId: session.userId, targetId: id,

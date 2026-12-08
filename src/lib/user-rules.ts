@@ -49,3 +49,11 @@ export function checkAdminSafety(opts: {
   if (losingAdmin && opts.otherActiveAdmins === 0) return "There must be at least one active Admin.";
   return null;
 }
+
+/** HR can manage users, but only an Admin can touch an Admin login or hand out the Admin role. */
+export function checkActorMayEdit(actorRoles: readonly Role[], targetRoles: readonly Role[], newRoles: readonly Role[] = targetRoles): string | null {
+  if (actorRoles.includes("admin")) return null;
+  if (targetRoles.includes("admin")) return "Only an Admin can change an Admin's login.";
+  if (newRoles.includes("admin")) return "Only an Admin can give someone the Admin role.";
+  return null;
+}

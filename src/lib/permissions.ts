@@ -17,21 +17,22 @@ export type Permission =
   | "tax"
   | "hiring"
   | "team" // a manager's own team: leave approvals, attendance
+  | "interviews" // interviews you are on the panel for: candidate details, CV, feedback
   | "self"; // own profile, payslips, check-in, leave, tax declaration
 
 const ALL: Permission[] = ["users", "settings", "dashboard", "employees", "attendance", "leave", "payroll", "tax", "hiring"];
 
 export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   admin: ALL,
-  hr: ["settings", "dashboard", "employees", "attendance", "leave", "payroll", "tax", "hiring"],
-  manager: ["team"],
+  hr: ["users", "settings", "dashboard", "employees", "attendance", "leave", "payroll", "tax", "hiring"],
+  manager: ["team", "interviews"],
   staff: ["self"],
 };
 
 export const ROLE_INFO: Record<Role, { label: string; summary: string }> = {
-  admin: { label: "Admin", summary: "Everything, including adding users and changing roles." },
-  hr: { label: "HR", summary: "Employees, attendance, leave, payroll, income tax, hiring and settings. Cannot manage users." },
-  manager: { label: "Manager", summary: "Approves leave and sees attendance for the team members you pick." },
+  admin: { label: "Admin", summary: "Everything. Only an Admin can make someone else an Admin." },
+  hr: { label: "HR", summary: "Employees, attendance, leave, payroll, income tax, hiring, settings, and adding users (except Admins)." },
+  manager: { label: "Manager", summary: "Approves leave and sees attendance for the team you pick. Sees the interviews they are on and gives feedback." },
   staff: { label: "Staff", summary: "Own home page: check-in, payslips, leave requests and tax declaration. Needs a linked employee." },
 };
 

@@ -30,8 +30,9 @@ export function PasswordField({ name = "password", label }: { name?: string; lab
 }
 
 export function UserForm({
-  action, employees, initial, isNew, submitLabel,
+  action, employees, initial, isNew, submitLabel, canGrantAdmin = true,
 }: {
+  canGrantAdmin?: boolean;
   action: (fd: FormData) => Promise<void>;
   employees: Emp[];
   initial?: { name: string | null; email: string; roles: Role[]; employeeId: number | null; team: number[] };
@@ -82,12 +83,14 @@ export function UserForm({
         <div className="grid gap-3 sm:grid-cols-2">
           {ROLES.map((r) => {
             const on = roles.includes(r);
+            const locked = r === "admin" && !canGrantAdmin;
             return (
-              <label key={r} className={`flex cursor-pointer gap-3 rounded-xl border p-4 transition ${on ? "border-brand-600 bg-brand-50 ring-1 ring-brand-600" : "border-slate-200 hover:border-slate-300"}`}>
-                <input type="checkbox" name="roles" value={r} checked={on} onChange={() => toggle(r)} className="mt-1 h-4 w-4 accent-brand-600" />
+              <label key={r} className={`flex gap-3 rounded-xl border p-4 transition ${locked ? "cursor-not-allowed opacity-50" : "cursor-pointer"} ${on ? "border-brand-600 bg-brand-50 ring-1 ring-brand-600" : "border-slate-200 hover:border-slate-300"}`}>
+                <input type="checkbox" name="roles" value={r} checked={on} disabled={locked} onChange={() => toggle(r)} className="mt-1 h-4 w-4 accent-brand-600" />
                 <span>
                   <span className="block font-medium text-slate-900">{ROLE_INFO[r].label}</span>
                   <span className="block text-sm text-slate-600">{ROLE_INFO[r].summary}</span>
+                  {locked && <span className="mt-1 block text-xs text-slate-500">Only an Admin can give this role.</span>}
                 </span>
               </label>
             );

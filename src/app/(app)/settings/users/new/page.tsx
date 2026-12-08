@@ -6,13 +6,13 @@ import { createUser } from "../actions";
 import { employeeOptions } from "../data";
 
 export default async function NewUser({ searchParams }: PageProps<"/settings/users/new">) {
-  await requirePermission("users");
+  const session = await requirePermission("users");
   const { error } = await searchParams;
   return (
     <div className="max-w-3xl">
       <PageHeader title="Add user" subtitle="Give someone a login and pick what they can do." back={{ href: "/settings/users", label: "Users and roles" }} />
       <Flash error={error} />
-      <UserForm action={createUser} employees={await employeeOptions(null)} isNew submitLabel="Add user" />
+      <UserForm action={createUser} employees={await employeeOptions(null)} isNew submitLabel="Add user" canGrantAdmin={session.roles.includes("admin")} />
     </div>
   );
 }

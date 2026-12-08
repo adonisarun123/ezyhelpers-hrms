@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db, schema } from "@/db";
-import { requirePermission } from "@/lib/auth";
+import { allowed, requirePermission, requireSession } from "@/lib/auth";
+import { isOnPanel, panelOptions } from "@/lib/hiring/panel";
 import { emailKey, phoneKey, splitList } from "@/lib/hiring/keys";
 import {
   addToJob, findDuplicates, ingestCv, logEvent, mergeCandidates, moveApplication, type IngestResult,
@@ -289,6 +290,8 @@ export async function scheduleInterview(candidateId: number, fd: FormData) {
   // Times are entered in India time.
   const scheduledAt = new Date(`${date}T${time}:00+05:30`);
   if (Number.isNaN(scheduledAt.getTime())) go(path, "error", "That date or time doesn't look right.");
+  const allowedPanel = new Set((await panelOptions()).map((p) => p.id));
+  const panelUserIds = [...new Set(fd.getAll("panel").map(Number))].filter((n) => allowedPanel.has(n));
   const [iv] = await db.insert(interviews).values({
     applicationId: appId,
     round: str(fd, "round") || "Interview",
@@ -297,6 +300,7 @@ export async function scheduleInterview(candidateId: number, fd: FormData) {
     mode: (str(fd, "mode") || "in_person") as "in_person" | "phone" | "video",
     location: optStr(fd, "location"),
     interviewers: optStr(fd, "interviewers"),
+    panelUserIds,
   }).returning({ id: interviews.id });
   await logEvent({ candidateId, applicationId: appId, type: "interview", text: `${str(fd, "round") || "Interview"} scheduled for ${date} ${time}`, userEmail: s.email });
   // Move to the interview column if the candidate is still earlier in the pipeline.
@@ -311,8 +315,13 @@ export async function scheduleInterview(candidateId: number, fd: FormData) {
   go(`${path}?email=interview&interview=${iv.id}`, "ok", "Interview scheduled. Send the invitation below.");
 }
 
+/** HR, or a panel member from My interviews (`from=my`), records how an interview went. */
 export async function saveFeedback(interviewId: number, candidateId: number, fd: FormData) {
-  const s = await requirePermission("hiring");
+  const s = await requireSession();
+  const fromMy = fd.get("from") === "my";
+  const back = fromMy ? "/interviews?show=past" : `/hiring/candidates/${candidateId}`;
+  const mayEdit = allowed(s, "hiring") || (allowed(s, "interviews") && (await isOnPanel(s.userId, interviewId)));
+  if (!mayEdit) go(back, "error", "You are not on this interview's panel.");
   const status = (str(fd, "status") || "completed") as "scheduled" | "completed" | "cancelled" | "no_show";
   const rating = optInt(fd, "rating");
   await db.update(interviews).set({
@@ -320,13 +329,16 @@ export async function saveFeedback(interviewId: number, candidateId: number, fd:
     recommendation: optStr(fd, "recommendation"), feedback: optStr(fd, "feedback"),
   }).where(eq(interviews.id, interviewId));
   const [iv] = await db.select().from(interviews).where(eq(interviews.id, interviewId));
+  // Trust the interview's own candidate, not the id the form was bound with.
+  const [app] = iv ? await db.select({ candidateId: applications.candidateId }).from(applications).where(eq(applications.id, iv.applicationId)) : [];
   await logEvent({
-    candidateId, applicationId: iv?.applicationId, type: "interview",
+    candidateId: app?.candidateId ?? candidateId, applicationId: iv?.applicationId, type: "interview",
     text: `${iv?.round ?? "Interview"}: ${status.replace("_", " ")}${rating ? `, rated ${rating}/5` : ""}${optStr(fd, "recommendation") ? `, ${str(fd, "recommendation").replace("_", " ")}` : ""}`,
     userEmail: s.email,
   });
   revalidatePath("/hiring", "layout");
-  go(`/hiring/candidates/${candidateId}`, "ok", "Feedback saved.");
+  revalidatePath("/interviews");
+  go(back, "ok", "Feedback saved. Thank you!");
 }
 
 /* ───────── Offers ───────── */
