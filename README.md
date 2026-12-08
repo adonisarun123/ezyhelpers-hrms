@@ -1,3 +1,64 @@
 # EzyHelpers HRMS
 
-EzyHelpers HR and payroll system.
+EzyHelpers' own HR and payroll system: employees, India payroll and payslips.
+Built from scratch with Next.js and Postgres, designed to run on Vercel with a
+managed Postgres database (Neon). No third-party HRMS code is included.
+
+> **Statutory rates are drafts.** Every PF, ESI, Professional Tax and
+> income-tax number lives in [`src/lib/payroll/rules.ts`](src/lib/payroll/rules.ts),
+> each marked `VERIFY`. A chartered accountant must check them before real
+> salaries are processed, and again whenever the government changes a rate.
+
+## What Phase 1 does
+
+- **Employees** with a staff category (office staff or field helper) and a
+  payroll status. Staff marked *not on payroll* never get a salary slip; the
+  database itself rejects one (trigger in `drizzle/0001_off_payroll_guard.sql`).
+- **Salary structure**: Basic, HRA and Special Allowance per month, with a
+  helper that splits a monthly gross 50% Basic / 40% of Basic as HRA.
+- **Monthly payroll runs**: loss-of-pay days, recalculation, then finalize.
+  Finalized payslips are locked by the database.
+- **Statutory deductions** (drafts, see above):
+  - PF 12% employee, 12% employer split into EPS 8.33% and EPF, on wages capped at ₹15,000
+  - ESI 0.75% employee and 3.25% employer when monthly gross is ₹21,000 or less
+  - Karnataka Professional Tax ₹200 a month (₹300 in February) at ₹25,000 gross or more
+  - TDS on the new tax regime, projected over the financial year with opening balances
+- **Payslip PDFs** and **employee self-service** (staff see their own finalized payslips).
+- **Roles**: HR admin and employee.
+
+## Roadmap
+
+| Phase | Scope |
+| --- | --- |
+| 1 | Employees, payroll, payslips, self-service login *(this)* |
+| 2 | Attendance and leave, feeding loss-of-pay days into payroll |
+| 3 | EPF ECR file, ESIC contribution upload, bank transfer file, reports |
+| 4 | Form 16 / 24Q support, investment declarations, audit log |
+
+## Running locally
+
+```bash
+cp .env.example .env          # set DATABASE_URL and AUTH_SECRET
+npm install
+npm run db:migrate
+ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='choose-a-password' npm run db:seed -- --demo
+npm run dev
+```
+
+`--demo` adds five sample employees; leave it out for a real setup.
+
+## Tests
+
+```bash
+npm test        # payroll engine unit tests
+npm run typecheck
+```
+
+## Deploying on Vercel
+
+1. Create a Postgres database (Neon) and copy its pooled connection string.
+2. Import this repository in Vercel and set `DATABASE_URL`, `AUTH_SECRET`,
+   `COMPANY_NAME` and `COMPANY_ADDRESS`.
+3. The `vercel-build` script runs database migrations before `next build`.
+4. Create the first HR admin with `npm run db:seed` pointed at the production database.
+5. Add the domain `hrms.ezyhelpers.com` in the Vercel project settings.
