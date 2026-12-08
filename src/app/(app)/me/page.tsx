@@ -2,7 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Flash } from "@/components/flash";
 import { SubmitButton } from "@/components/submit-button";
-import { requireSession } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { approvedLeaveDays, calendarContext } from "@/lib/attendance";
 import { todayIst, weekday } from "@/lib/dates";
 import { categoryLabel, periodLabel, rupees } from "@/lib/format";
@@ -52,7 +52,7 @@ async function TodayCard({ employeeId }: { employeeId: number }) {
 
 export default async function MyPayslips({ searchParams }: PageProps<"/me">) {
   const { error, ok } = await searchParams;
-  const session = await requireSession();
+  const session = await requirePermission("self");
   const employee = session.employeeId
     ? await db.query.employees.findFirst({ where: eq(schema.employees.id, session.employeeId) })
     : null;

@@ -1,5 +1,6 @@
 import { Flash } from "@/components/flash";
 import { requireSession } from "@/lib/auth";
+import { roleLabels } from "@/lib/permissions";
 import { changePassword } from "./actions";
 
 export default async function Account({ searchParams }: PageProps<"/account">) {
@@ -9,7 +10,7 @@ export default async function Account({ searchParams }: PageProps<"/account">) {
     <div className="max-w-md space-y-6">
       <div>
         <h1 className="text-2xl font-semibold">Account</h1>
-        <p className="text-sm text-slate-500">Signed in as {session.email}</p>
+        <p className="text-sm text-slate-500">Signed in as {session.email} · {roleLabels(session.roles)}</p>
       </div>
       <Flash error={error} ok={ok} />
       <form action={changePassword} className="card space-y-4 p-5">

@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db, schema } from "@/db";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { isIsoDate } from "@/lib/dates";
 import { DEFAULT_ESI, DEFAULT_PF, DEFAULT_PT } from "@/lib/payroll/rules";
 import { getStatutorySettings } from "@/lib/settings";
@@ -23,7 +23,7 @@ function numOrNull(fd: FormData, k: string, opts: { min?: number; max?: number; 
 }
 
 export async function saveRates(fd: FormData) {
-  await requireAdmin();
+  await requirePermission("settings");
   let values;
   try {
     const pct = (k: string) => numOrNull(fd, k, { min: 0, max: 100 });
@@ -61,7 +61,7 @@ export async function saveRates(fd: FormData) {
 
 /** Fills only the empty rate fields with the draft suggestions. */
 export async function fillDraftRates() {
-  await requireAdmin();
+  await requirePermission("settings");
   const s = await getStatutorySettings();
   const pick = <T,>(cur: T | null, v: T) => (cur === null ? v : cur);
   await db.update(schema.statutorySettings).set({
@@ -105,7 +105,7 @@ function parseSlabs(fd: FormData, prefix = "", max = 10) {
 }
 
 export async function saveOldRegime(fyStart: number, fd: FormData) {
-  await requireAdmin();
+  await requirePermission("settings");
   const path = `/settings/tax/${fyStart}`;
   const prev = await db.query.taxYears.findFirst({ where: eq(schema.taxYears.fyStart, fyStart) });
   if (!prev) return back(path, "error=Save+the+new-regime+figures+first");
@@ -132,7 +132,7 @@ export async function saveOldRegime(fyStart: number, fd: FormData) {
 }
 
 export async function saveTaxYear(fyStart: number, fd: FormData) {
-  await requireAdmin();
+  await requirePermission("settings");
   const path = `/settings/tax/${fyStart}`;
   let row;
   try {
@@ -163,14 +163,14 @@ export async function saveTaxYear(fyStart: number, fd: FormData) {
 }
 
 export async function openTaxYear(fd: FormData) {
-  await requireAdmin();
+  await requirePermission("settings");
   const fy = Number(fd.get("fy"));
   if (!Number.isInteger(fy) || fy < 2020 || fy > 2100) back("/settings", "error=Choose+a+financial+year");
   redirect(`/settings/tax/${fy}`);
 }
 
 export async function deleteTaxYear(fyStart: number) {
-  await requireAdmin();
+  await requirePermission("settings");
   await db.delete(schema.taxYears).where(eq(schema.taxYears.fyStart, fyStart));
   await audit("delete", "tax_year", fyStart, `Removed income-tax slabs for FY ${fyStart}-${String(fyStart + 1).slice(2)}`);
   revalidatePath("/settings");
@@ -178,7 +178,7 @@ export async function deleteTaxYear(fyStart: number) {
 }
 
 export async function saveWeeklyOff(fd: FormData) {
-  await requireAdmin();
+  await requirePermission("settings");
   const days = fd.getAll("weeklyOff").map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6);
   await getStatutorySettings();
   await db.update(schema.statutorySettings).set({ weeklyOff: days, updatedAt: new Date() }).where(eq(schema.statutorySettings.id, 1));
@@ -188,7 +188,7 @@ export async function saveWeeklyOff(fd: FormData) {
 }
 
 export async function addHoliday(fd: FormData) {
-  await requireAdmin();
+  await requirePermission("settings");
   const date = fd.get("date");
   const name = String(fd.get("name") ?? "").trim();
   if (!isIsoDate(date) || !name) back("/settings/holidays", "error=Enter+a+date+and+a+name");
@@ -200,7 +200,7 @@ export async function addHoliday(fd: FormData) {
 }
 
 export async function deleteHoliday(id: number) {
-  await requireAdmin();
+  await requirePermission("settings");
   const h = await db.query.holidays.findFirst({ where: eq(schema.holidays.id, id) });
   await db.delete(schema.holidays).where(eq(schema.holidays.id, id));
   if (h) await audit("delete", "holiday", h.date, `Removed holiday ${h.name} on ${h.date}`);
@@ -209,7 +209,7 @@ export async function deleteHoliday(id: number) {
 }
 
 export async function saveLeaveType(id: number | null, fd: FormData) {
-  await requireAdmin();
+  await requirePermission("settings");
   const code = String(fd.get("code") ?? "").trim().toUpperCase();
   const name = String(fd.get("name") ?? "").trim();
   const quota = Number(fd.get("annualQuota") ?? 0);
@@ -229,7 +229,7 @@ export async function saveLeaveType(id: number | null, fd: FormData) {
 }
 
 export async function saveEmployer(fd: FormData) {
-  await requireAdmin();
+  await requirePermission("settings");
   const get = (k: string) => String(fd.get(k) ?? "").trim() || null;
   const values = {
     employerName: get("employerName"), employerAddress: get("employerAddress"),

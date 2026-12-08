@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { EmployeeSchema, SECTIONS, type Section } from "@/lib/employee-schema";
 import { db, schema } from "@/db";
-import { hashPassword, requireAdmin } from "@/lib/auth";
+import { hashPassword, requirePermission } from "@/lib/auth";
 
 function raw(fd: FormData): Record<string, unknown> {
   const get = (k: string) => String(fd.get(k) ?? "");
@@ -61,7 +61,7 @@ function uniqueViolation(e: unknown) {
 }
 
 export async function createEmployee(fd: FormData) {
-  await requireAdmin();
+  await requirePermission("employees");
   const r = parse(fd);
   if (!r.success) fail("/employees/new", r.error.issues[0].message);
   let id: number;
@@ -78,7 +78,7 @@ export async function createEmployee(fd: FormData) {
 }
 
 export async function updateEmployee(id: number, fd: FormData) {
-  await requireAdmin();
+  await requirePermission("employees");
   const path = `/employees/${id}`;
   const r = parse(fd);
   if (!r.success) fail(path, r.error.issues[0].message);
@@ -98,7 +98,7 @@ export async function updateEmployee(id: number, fd: FormData) {
 }
 
 export async function setPortalAccess(id: number, fd: FormData) {
-  await requireAdmin();
+  await requirePermission("employees");
   const path = `/employees/${id}`;
   const email = String(fd.get("loginEmail") ?? "").trim().toLowerCase();
   const password = String(fd.get("loginPassword") ?? "");
@@ -110,7 +110,7 @@ export async function setPortalAccess(id: number, fd: FormData) {
     if (existing) {
       await db.update(schema.users).set({ email, passwordHash }).where(eq(schema.users.id, existing.id));
     } else {
-      await db.insert(schema.users).values({ email, passwordHash, role: "employee", employeeId: id });
+      await db.insert(schema.users).values({ email, passwordHash, role: "employee", roles: ["staff"], employeeId: id });
     }
   } catch (e) {
     if (uniqueViolation(e)) fail(path, "That login email is already used by another account.");
@@ -126,7 +126,7 @@ const SECTION_SAVED: Record<Section, string> = {
 
 /** Saves one tab of the employee profile; other fields stay as they are. */
 export async function updateEmployeeSection(id: number, section: Section, fd: FormData) {
-  await requireAdmin();
+  await requirePermission("employees");
   const path = `/employees/${id}?tab=${section}`;
   const current = await db.query.employees.findFirst({ where: eq(schema.employees.id, id) });
   if (!current) fail("/employees", "Employee not found.");

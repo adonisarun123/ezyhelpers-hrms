@@ -1,14 +1,14 @@
 import { asc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Flash } from "@/components/flash";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { WEEKDAYS, weekday } from "@/lib/dates";
 import { getStatutorySettings } from "@/lib/settings";
 import { addHoliday, deleteHoliday, saveWeeklyOff } from "../actions";
 import { SettingsNav } from "../nav";
 
 export default async function Holidays({ searchParams }: PageProps<"/settings/holidays">) {
-  await requireAdmin();
+  await requirePermission("settings");
   const { error, ok } = await searchParams;
   const s = await getStatutorySettings();
   const list = await db.select().from(schema.holidays).orderBy(asc(schema.holidays.date));

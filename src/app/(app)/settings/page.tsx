@@ -2,7 +2,7 @@ import Link from "next/link";
 import { asc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Flash } from "@/components/flash";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { DEFAULT_ESI, DEFAULT_PF, DEFAULT_PT } from "@/lib/payroll/rules";
 import { getStatutorySettings, missingRates } from "@/lib/settings";
 import { fillDraftRates, openTaxYear, saveEmployer, saveRates } from "./actions";
@@ -25,7 +25,7 @@ function Num({ name, label, value, hint, step = "any", suffix }: {
 }
 
 export default async function Settings({ searchParams }: PageProps<"/settings">) {
-  await requireAdmin();
+  await requirePermission("settings");
   const { error, ok } = await searchParams;
   const s = await getStatutorySettings();
   const missing = missingRates(s);

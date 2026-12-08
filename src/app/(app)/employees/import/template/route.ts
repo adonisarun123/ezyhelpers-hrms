@@ -1,11 +1,11 @@
 import ExcelJS from "exceljs";
-import { getSession } from "@/lib/auth";
+import { sessionWith } from "@/lib/auth";
 import { IMPORT_COLUMNS, IMPORT_EXAMPLE } from "@/lib/employee-import";
 
 /** Blank spreadsheet for adding many employees at once. */
 export async function GET() {
-  const session = await getSession();
-  if (session?.role !== "hr_admin") return new Response("Not found", { status: 404 });
+  const session = await sessionWith("employees");
+  if (!session) return new Response("Not found", { status: 404 });
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("Employees");
   const head = ws.addRow([...IMPORT_COLUMNS]);

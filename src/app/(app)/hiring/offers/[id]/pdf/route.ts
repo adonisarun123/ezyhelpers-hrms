@@ -1,11 +1,11 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { getSession } from "@/lib/auth";
+import { sessionWith } from "@/lib/auth";
 import { renderOfferPdf } from "@/lib/hiring/offer-pdf";
 
 export async function GET(_req: Request, ctx: RouteContext<"/hiring/offers/[id]/pdf">) {
-  const s = await getSession();
-  if (!s || s.role !== "hr_admin") return new Response("Not allowed", { status: 403 });
+  const s = await sessionWith("hiring");
+  if (!s) return new Response("Not allowed", { status: 403 });
   const id = Number((await ctx.params).id);
   const [row] = await db.select({ o: schema.offers, c: schema.candidates, j: schema.jobOpenings }).from(schema.offers)
     .innerJoin(schema.applications, eq(schema.offers.applicationId, schema.applications.id))

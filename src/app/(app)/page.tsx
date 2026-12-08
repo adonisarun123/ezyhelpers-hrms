@@ -1,10 +1,9 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { CalendarIcon, CheckIcon, ChevronRight, PlaneIcon, UsersIcon, WalletIcon } from "@/components/icons";
 import { PageHeader } from "@/components/page-header";
-import { requireSession } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { approvedLeaveDays, attendanceMarks, calendarContext } from "@/lib/attendance";
 import { WEEKDAYS, todayIst, weekday } from "@/lib/dates";
 import { financialYearOf } from "@/lib/payroll/engine";
@@ -12,8 +11,7 @@ import { periodLabel, rupees } from "@/lib/format";
 import { getStatutorySettings, getTaxYear, missingRates } from "@/lib/settings";
 
 export default async function Dashboard() {
-  const session = await requireSession();
-  if (session.role !== "hr_admin") redirect("/me");
+  await requirePermission("dashboard");
 
   const today = todayIst();
   const [ty, tm] = today.split("-").map(Number);

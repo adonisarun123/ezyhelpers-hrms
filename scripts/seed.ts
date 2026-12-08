@@ -25,7 +25,7 @@ async function main() {
 
   await db
     .insert(schema.users)
-    .values({ email, passwordHash: await bcrypt.hash(password, 12), role: "hr_admin" })
+    .values({ email, passwordHash: await bcrypt.hash(password, 12), role: "hr_admin", roles: ["admin"] })
     .onConflictDoNothing();
   console.log(`Admin login ready: ${email}`);
 

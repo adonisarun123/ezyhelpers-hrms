@@ -3,13 +3,13 @@ import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Flash } from "@/components/flash";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { defaultOldRegime, defaultTaxYear } from "@/lib/payroll/rules";
 import { deleteTaxYear, saveOldRegime, saveTaxYear } from "../../actions";
 import { SubmitButton } from "@/components/submit-button";
 
 export default async function TaxYearPage({ params, searchParams }: PageProps<"/settings/tax/[fy]">) {
-  await requireAdmin();
+  await requirePermission("settings");
   const fy = Number((await params).fy);
   if (!Number.isInteger(fy) || fy < 2020 || fy > 2100) notFound();
   const { error, ok, draft, olddraft } = await searchParams;

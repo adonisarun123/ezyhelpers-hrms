@@ -5,12 +5,12 @@ import { DeclarationForm } from "@/components/declaration-form";
 import { Flash } from "@/components/flash";
 import { PageHeader } from "@/components/page-header";
 import { SubmitButton } from "@/components/submit-button";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { currentFy, fyLabel, regimeEstimate, toDeclaration } from "@/lib/tax";
 import { decideDeclaration, saveDeclaration } from "../../actions";
 
 export default async function ReviewDeclaration({ params, searchParams }: PageProps<"/tax/declarations/[employeeId]">) {
-  await requireAdmin();
+  await requirePermission("tax");
   const id = Number((await params).employeeId);
   const sp = await searchParams;
   const fy = Number(sp.fy) || currentFy();

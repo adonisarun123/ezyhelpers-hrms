@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { FinalizeButton, PayrollInputs, type InputRow } from "@/components/payroll-inputs";
 import { SubmitButton } from "@/components/submit-button";
 import { CheckIcon, DownloadIcon } from "@/components/icons";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { monthSummaries } from "@/lib/attendance";
 import { categoryLabel, num, num1, periodLabel, rupees } from "@/lib/format";
 import { deleteRunAction, finalizeAction, loadAttendanceLopAction, recalculateAction } from "../actions";
@@ -30,7 +30,7 @@ function Step({ n, title, done, active, children, id }: {
 }
 
 export default async function PayrollRun({ params, searchParams }: PageProps<"/payroll/[id]">) {
-  await requireAdmin();
+  await requirePermission("payroll");
   const id = Number((await params).id);
   if (!Number.isInteger(id)) notFound();
   const { error, ok } = await searchParams;

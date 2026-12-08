@@ -5,7 +5,7 @@ import { inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db, schema } from "@/db";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { parseCsv, parseImport, type ImportRow } from "@/lib/employee-import";
 
 export type PreviewState = {
@@ -32,7 +32,7 @@ async function readTable(file: File): Promise<unknown[][]> {
 
 /** Reads the uploaded file and shows what would be imported. Saves nothing. */
 export async function previewImport(_prev: PreviewState, fd: FormData): Promise<PreviewState> {
-  await requireAdmin();
+  await requirePermission("employees");
   const file = fd.get("file");
   if (!(file instanceof File) || file.size === 0) return { error: "Choose a file first." };
   if (!/\.(xlsx|csv)$/i.test(file.name)) return { error: "Upload the Excel template (.xlsx) or a .csv file." };
@@ -59,7 +59,7 @@ export async function previewImport(_prev: PreviewState, fd: FormData): Promise<
 
 /** Adds the previewed employees. Codes that already exist are skipped. */
 export async function confirmImport(fd: FormData) {
-  await requireAdmin();
+  await requirePermission("employees");
   let rows: ImportRow[];
   try {
     rows = JSON.parse(String(fd.get("payload") ?? "[]"));

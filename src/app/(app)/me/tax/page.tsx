@@ -3,7 +3,7 @@ import { db, schema } from "@/db";
 import { DeclarationForm } from "@/components/declaration-form";
 import { Flash } from "@/components/flash";
 import { PageHeader } from "@/components/page-header";
-import { requireSession } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { currentFy, fyLabel, regimeEstimate, toDeclaration } from "@/lib/tax";
 import { saveDeclaration } from "../../tax/actions";
 
@@ -14,7 +14,7 @@ const STATUS = {
 } as const;
 
 export default async function MyTax({ searchParams }: PageProps<"/me/tax">) {
-  const session = await requireSession();
+  const session = await requirePermission("self");
   const sp = await searchParams;
   const cur = currentFy();
   const fy = [cur, cur + 1].includes(Number(sp.fy)) ? Number(sp.fy) : cur;

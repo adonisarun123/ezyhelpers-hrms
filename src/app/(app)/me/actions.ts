@@ -4,11 +4,11 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db, schema } from "@/db";
 import { audit } from "@/lib/audit";
-import { requireSession } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { todayIst } from "@/lib/dates";
 
 async function me() {
-  const s = await requireSession();
+  const s = await requirePermission("self");
   if (!s.employeeId) redirect("/me?error=This+login+is+not+linked+to+an+employee");
   const e = await db.query.employees.findFirst({ where: eq(schema.employees.id, s.employeeId) });
   if (!e || e.status !== "active") redirect("/me?error=Check-in+is+only+for+current+staff");

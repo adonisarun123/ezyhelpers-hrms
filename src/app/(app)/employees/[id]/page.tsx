@@ -1,3 +1,4 @@
+import { cleanRoles, roleLabels } from "@/lib/permissions";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
@@ -7,7 +8,7 @@ import { Flash } from "@/components/flash";
 import { BankFields, JobFields, PersonalFields, SalarySection } from "@/components/employee-form";
 import { SubmitButton } from "@/components/submit-button";
 import { AlertIcon, CheckIcon, ChevronLeft } from "@/components/icons";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { getStatutorySettings } from "@/lib/settings";
 import { missingDetails, type MissingItem } from "@/lib/profile";
 import type { Section } from "@/lib/employee-schema";
@@ -68,7 +69,7 @@ function SectionForm({ e, section, children, note }: { e: Employee; section: Sec
 }
 
 export default async function EmployeeProfile({ params, searchParams }: PageProps<"/employees/[id]">) {
-  await requireAdmin();
+  await requirePermission("employees");
   const id = Number((await params).id);
   if (!Number.isInteger(id)) notFound();
   const sp = await searchParams;
@@ -230,6 +231,13 @@ export default async function EmployeeProfile({ params, searchParams }: PageProp
               {login ? `Can sign in as ${login.email} to see their payslips and apply for leave. Set a new password below to reset it.`
                 : "No login yet. Create one so this person can see their own payslips and apply for leave."}
             </p>
+            {login && (
+              <p className="mt-2 text-sm text-slate-600">
+                Roles: <span className="font-medium">{roleLabels(cleanRoles(login.roles))}</span>
+                {!login.active && <span className="badge ml-2 bg-slate-100 text-slate-600">Deactivated</span>}
+                {" · "}<Link className="text-brand-700 hover:underline" href={`/settings/users/${login.id}`}>Change roles in Users and roles</Link>
+              </p>
+            )}
           </div>
           <form action={setPortalAccess.bind(null, id)} className="grid gap-3 sm:grid-cols-3 sm:items-end">
             <div>

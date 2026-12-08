@@ -1,12 +1,12 @@
 import { asc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Flash } from "@/components/flash";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { saveLeaveType } from "../actions";
 import { SettingsNav } from "../nav";
 
 export default async function LeaveTypes({ searchParams }: PageProps<"/settings/leave-types">) {
-  await requireAdmin();
+  await requirePermission("settings");
   const { error, ok } = await searchParams;
   const types = await db.select().from(schema.leaveTypes).orderBy(asc(schema.leaveTypes.code));
   const row = (t?: (typeof types)[number]) => (

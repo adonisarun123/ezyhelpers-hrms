@@ -1,14 +1,14 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { getSession } from "@/lib/auth";
+import { sessionWith } from "@/lib/auth";
 import { renderForm16Pdf } from "@/lib/form16-pdf";
 import { getStatutorySettings } from "@/lib/settings";
 import { form16For, type Form16 } from "@/lib/tax";
 
 /** Draft Form 16 Part B for one employee (?employee=) or everyone on payroll with TDS. */
 export async function GET(req: Request) {
-  const session = await getSession();
-  if (session?.role !== "hr_admin") return new Response("Not found", { status: 404 });
+  const session = await sessionWith("tax");
+  if (!session) return new Response("Not found", { status: 404 });
   const url = new URL(req.url);
   const fy = Number(url.searchParams.get("fy"));
   if (!Number.isInteger(fy) || fy < 2020 || fy > 2100) return new Response("Choose a financial year", { status: 400 });

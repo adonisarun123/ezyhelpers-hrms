@@ -4,7 +4,8 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db, schema } from "@/db";
-import { requireAdmin, requireSession } from "@/lib/auth";
+import { allowed, requireSession } from "@/lib/auth";
+import { isInTeam } from "@/lib/team";
 import { leaveDays } from "@/lib/attendance-calc";
 import { calendarContext } from "@/lib/attendance";
 import { isIsoDate } from "@/lib/dates";
@@ -16,7 +17,9 @@ function back(path: string, q: string): never {
 
 export async function applyLeave(fd: FormData) {
   const session = await requireSession();
-  const admin = session.role === "hr_admin";
+  // The HR form on /leave sends employeeId; the self-service form does not.
+  const admin = allowed(session, "leave") && fd.has("employeeId");
+  if (!admin && !allowed(session, "self")) back("/account", "error=Your+login+is+not+linked+to+an+employee");
   const path = admin ? "/leave" : "/me/leave";
   const employeeId = admin ? Number(fd.get("employeeId")) : session.employeeId;
   if (!employeeId || !Number.isInteger(employeeId)) back(path, "error=Choose+an+employee");
@@ -59,30 +62,36 @@ export async function applyLeave(fd: FormData) {
   back(path, approveNow ? "ok=Leave+recorded+and+approved" : "ok=Leave+requested");
 }
 
-export async function decideLeave(id: number, approve: boolean) {
-  const session = await requireAdmin();
+/** HR approves anyone's leave; a manager approves leave for their own team (from /team). */
+export async function decideLeave(id: number, approve: boolean, from: "leave" | "team" = "leave") {
+  const session = await requireSession();
+  const path = from === "team" ? "/team" : "/leave";
   const req = await db.query.leaveRequests.findFirst({ where: eq(schema.leaveRequests.id, id) });
-  if (!req || req.status !== "pending") back("/leave", "error=That+request+is+no+longer+pending");
+  if (!req || req.status !== "pending") back(path, "error=That+request+is+no+longer+pending");
+  const mayDecide = allowed(session, "leave")
+    || (allowed(session, "team") && req.employeeId !== session.employeeId && (await isInTeam(session.userId, req.employeeId)));
+  if (!mayDecide) back(path, "error=You+cannot+decide+this+request");
   if (approve && (await overlapping(req.employeeId, req.fromDate, req.toDate, req.id)).some((r) => r.status === "approved")) {
-    back("/leave", "error=It+overlaps+leave+that+is+already+approved");
+    back(path, "error=It+overlaps+leave+that+is+already+approved");
   }
   await db.update(schema.leaveRequests)
     .set({ status: approve ? "approved" : "rejected", decidedBy: session.userId, decidedAt: new Date() })
     .where(and(eq(schema.leaveRequests.id, id), eq(schema.leaveRequests.status, "pending")));
   await audit(approve ? "approve" : "reject", "leave", id, `${approve ? "Approved" : "Rejected"} leave request #${id} (${req.fromDate} to ${req.toDate})`);
   revalidatePath("/leave");
-  back("/leave", approve ? "ok=Approved" : "ok=Rejected");
+  revalidatePath("/team");
+  back(path, approve ? "ok=Approved" : "ok=Rejected");
 }
 
 export async function cancelLeave(id: number) {
   const session = await requireSession();
-  const admin = session.role === "hr_admin";
-  const path = admin ? "/leave" : "/me/leave";
   const req = await db.query.leaveRequests.findFirst({ where: eq(schema.leaveRequests.id, id) });
-  if (!req) back(path, "error=Request+not+found");
+  if (!req) back("/me/leave", "error=Request+not+found");
   const own = req.employeeId === session.employeeId;
-  const allowed = admin ? ["pending", "approved"].includes(req.status) : own && req.status === "pending";
-  if (!allowed) back(path, "error=This+request+cannot+be+cancelled");
+  const admin = allowed(session, "leave") && !own;
+  const path = admin ? "/leave" : "/me/leave";
+  const mayCancel = admin ? ["pending", "approved"].includes(req.status) : own && req.status === "pending";
+  if (!mayCancel) back(path, "error=This+request+cannot+be+cancelled");
   await db.update(schema.leaveRequests).set({ status: "cancelled", decidedBy: session.userId, decidedAt: new Date() })
     .where(eq(schema.leaveRequests.id, id));
   await audit("cancel", "leave", id, `Cancelled leave request #${id} (${req.fromDate} to ${req.toDate})`);

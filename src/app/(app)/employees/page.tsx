@@ -3,7 +3,7 @@ import { asc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { PlusIcon, SearchIcon } from "@/components/icons";
 import { EmptyState, PageHeader } from "@/components/page-header";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { categoryLabel, rupees } from "@/lib/format";
 import { missingDetails } from "@/lib/profile";
 import { getStatutorySettings } from "@/lib/settings";
@@ -11,7 +11,7 @@ import { getStatutorySettings } from "@/lib/settings";
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export default async function Employees({ searchParams }: PageProps<"/employees">) {
-  await requireAdmin();
+  await requirePermission("employees");
   const esiLimit = (await getStatutorySettings()).esiWageLimit ?? undefined;
   const sp = await searchParams;
   const q = one(sp.q).trim().toLowerCase();

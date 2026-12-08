@@ -1,7 +1,7 @@
 import ExcelJS from "exceljs";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { getSession } from "@/lib/auth";
+import { sessionWith } from "@/lib/auth";
 import { MONTHS } from "@/lib/format";
 import { getStatutorySettings } from "@/lib/settings";
 import { form16For, fyLabel, fyMonths } from "@/lib/tax";
@@ -11,8 +11,8 @@ const lastDay = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).toISOStrin
 
 /** Working sheet for the quarterly 24Q return. Not an upload file. */
 export async function GET(req: Request) {
-  const session = await getSession();
-  if (session?.role !== "hr_admin") return new Response("Not found", { status: 404 });
+  const session = await sessionWith("tax");
+  if (!session) return new Response("Not found", { status: 404 });
   const url = new URL(req.url);
   const fy = Number(url.searchParams.get("fy")), q = Number(url.searchParams.get("q"));
   if (!Number.isInteger(fy) || fy < 2020 || fy > 2100 || ![1, 2, 3, 4].includes(q)) return new Response("Bad request", { status: 400 });

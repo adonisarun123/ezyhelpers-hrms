@@ -12,18 +12,18 @@ const STATUS: Record<string, string> = {
   cancelled: "bg-slate-100 text-slate-600",
 };
 
-export function LeaveList({ rows, mode }: { rows: Row[]; mode: "admin" | "self" }) {
+export function LeaveList({ rows, mode }: { rows: Row[]; mode: "admin" | "self" | "team" }) {
   if (!rows.length) return <p className="text-sm text-slate-500">Nothing here.</p>;
   return (
     <div className="overflow-x-auto">
       <table className="table whitespace-nowrap">
         <thead>
-          <tr>{mode === "admin" && <th>Employee</th>}<th>Type</th><th>Dates</th><th className="text-right">Days</th><th>Reason</th><th>Status</th><th></th></tr>
+          <tr>{mode !== "self" && <th>Employee</th>}<th>Type</th><th>Dates</th><th className="text-right">Days</th><th>Reason</th><th>Status</th><th></th></tr>
         </thead>
         <tbody>
           {rows.map(({ r, typeName, empName, empCode }) => (
             <tr key={r.id}>
-              {mode === "admin" && <td><div className="font-medium">{empName}</div><div className="text-xs text-slate-500">{empCode}</div></td>}
+              {mode !== "self" && <td><div className="font-medium">{empName}</div><div className="text-xs text-slate-500">{empCode}</div></td>}
               <td>{typeName}</td>
               <td>{r.fromDate}{r.toDate !== r.fromDate ? ` to ${r.toDate}` : ""}{r.halfDay ? " (half day)" : ""}</td>
               <td className="text-right">{num1(r.days)}</td>
@@ -31,13 +31,13 @@ export function LeaveList({ rows, mode }: { rows: Row[]; mode: "admin" | "self" 
               <td><span className={`badge ${STATUS[r.status]}`}>{r.status[0].toUpperCase() + r.status.slice(1)}</span></td>
               <td className="text-right">
                 <div className="flex justify-end gap-2">
-                  {mode === "admin" && r.status === "pending" && (
+                  {mode !== "self" && r.status === "pending" && (
                     <>
-                      <form action={decideLeave.bind(null, r.id, true)}><button className="text-sm font-medium text-brand-700 hover:underline" type="submit">Approve</button></form>
-                      <form action={decideLeave.bind(null, r.id, false)}><button className="text-sm text-red-700 hover:underline" type="submit">Reject</button></form>
+                      <form action={decideLeave.bind(null, r.id, true, mode === "team" ? "team" : "leave")}><button className="text-sm font-medium text-brand-700 hover:underline" type="submit">Approve</button></form>
+                      <form action={decideLeave.bind(null, r.id, false, mode === "team" ? "team" : "leave")}><button className="text-sm text-red-700 hover:underline" type="submit">Reject</button></form>
                     </>
                   )}
-                  {(r.status === "pending" || (mode === "admin" && r.status === "approved")) && (
+                  {mode !== "team" && (r.status === "pending" || (mode === "admin" && r.status === "approved")) && (
                     <form action={cancelLeave.bind(null, r.id)}><SubmitButton className="text-sm text-slate-600 hover:underline" confirm="Cancel this leave?">Cancel</SubmitButton></form>
                   )}
                 </div>
