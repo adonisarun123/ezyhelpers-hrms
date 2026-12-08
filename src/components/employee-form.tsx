@@ -1,5 +1,6 @@
 import type { Employee } from "@/db/schema";
 import { SalaryFields } from "./salary-fields";
+import { SubmitButton } from "@/components/submit-button";
 
 function Field({
   name, label, defaultValue, type = "text", required, placeholder,
@@ -106,7 +107,7 @@ export function EmployeeForm({
       </section>
 
       <div className="flex gap-3">
-        <button className="btn" type="submit">{submitLabel}</button>
+        <SubmitButton pendingText="Saving…">{submitLabel}</SubmitButton>
       </div>
     </form>
   );

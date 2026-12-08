@@ -7,6 +7,7 @@ import { approvedLeaveDays, attendanceMarks, calendarContext } from "@/lib/atten
 import { categoryLabel } from "@/lib/format";
 import { WEEKDAYS, isIsoDate, iso, parseIso, todayIst, weekday } from "@/lib/dates";
 import { saveDay } from "./actions";
+import { SubmitButton } from "@/components/submit-button";
 
 export default async function AttendancePage({ searchParams }: PageProps<"/attendance">) {
   await requireAdmin();
@@ -82,7 +83,7 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
             </tbody>
           </table>
         </div>
-        {staff.length > 0 && <button className="btn" type="submit">Save attendance</button>}
+        {staff.length > 0 && <SubmitButton pendingText="Saving…">Save attendance</SubmitButton>}
       </form>
     </div>
   );

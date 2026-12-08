@@ -6,6 +6,7 @@ import { Flash } from "@/components/flash";
 import { requireAdmin } from "@/lib/auth";
 import { defaultTaxYear } from "@/lib/payroll/rules";
 import { deleteTaxYear, saveTaxYear } from "../../actions";
+import { SubmitButton } from "@/components/submit-button";
 
 export default async function TaxYearPage({ params, searchParams }: PageProps<"/settings/tax/[fy]">) {
   await requireAdmin();
@@ -74,12 +75,12 @@ export default async function TaxYearPage({ params, searchParams }: PageProps<"/
           </table>
         </section>
         <div className="flex gap-2">
-          <button className="btn" type="submit">Save {label}</button>
+          <SubmitButton pendingText="Saving…">Save {label}</SubmitButton>
         </div>
       </form>
       {saved && (
         <form action={deleteTaxYear.bind(null, fy)}>
-          <button className="btn-danger" type="submit">Remove {label}</button>
+          <SubmitButton className="btn-danger" confirm={`Remove the income-tax setup for ${label}?`}>Remove {label}</SubmitButton>
         </form>
       )}
     </div>

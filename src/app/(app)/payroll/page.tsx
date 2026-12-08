@@ -5,6 +5,7 @@ import { Flash } from "@/components/flash";
 import { requireAdmin } from "@/lib/auth";
 import { periodLabel, rupees } from "@/lib/format";
 import { createRunAction } from "./actions";
+import { SubmitButton } from "@/components/submit-button";
 
 export default async function Payroll({ searchParams }: PageProps<"/payroll">) {
   await requireAdmin();
@@ -38,7 +39,7 @@ export default async function Payroll({ searchParams }: PageProps<"/payroll">) {
           <label className="label" htmlFor="period">Month</label>
           <input className="input" id="period" name="period" type="month" defaultValue={defaultPeriod} required />
         </div>
-        <button className="btn" type="submit">Start or open payroll run</button>
+        <SubmitButton pendingText="Preparing payslips…">Start or open payroll run</SubmitButton>
       </form>
       <div className="card overflow-x-auto">
         <table className="table">

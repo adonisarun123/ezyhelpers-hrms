@@ -1,5 +1,6 @@
 import type { Employee, LeaveType } from "@/db/schema";
 import { applyLeave } from "@/app/(app)/leave/actions";
+import { SubmitButton } from "@/components/submit-button";
 
 export function LeaveForm({ types, employees }: { types: LeaveType[]; employees?: Employee[] }) {
   return (
@@ -40,7 +41,7 @@ export function LeaveForm({ types, employees }: { types: LeaveType[]; employees?
             <input type="checkbox" name="approveNow" defaultChecked className="h-4 w-4 accent-brand-600" /> Approve now
           </label>
         )}
-        <button className="btn ml-auto" type="submit">{employees ? "Record leave" : "Apply for leave"}</button>
+        <SubmitButton className="btn ml-auto" pendingText="Saving…">{employees ? "Record leave" : "Apply for leave"}</SubmitButton>
       </div>
     </form>
   );

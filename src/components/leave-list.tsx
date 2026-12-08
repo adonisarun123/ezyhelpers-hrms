@@ -1,6 +1,7 @@
 import type { LeaveRequest } from "@/db/schema";
 import { cancelLeave, decideLeave } from "@/app/(app)/leave/actions";
 import { num1 } from "@/lib/format";
+import { SubmitButton } from "@/components/submit-button";
 
 type Row = { r: LeaveRequest; typeName: string; empName?: string; empCode?: string };
 
@@ -37,7 +38,7 @@ export function LeaveList({ rows, mode }: { rows: Row[]; mode: "admin" | "self" 
                     </>
                   )}
                   {(r.status === "pending" || (mode === "admin" && r.status === "approved")) && (
-                    <form action={cancelLeave.bind(null, r.id)}><button className="text-sm text-slate-600 hover:underline" type="submit">Cancel</button></form>
+                    <form action={cancelLeave.bind(null, r.id)}><SubmitButton className="text-sm text-slate-600 hover:underline" confirm="Cancel this leave?">Cancel</SubmitButton></form>
                   )}
                 </div>
               </td>

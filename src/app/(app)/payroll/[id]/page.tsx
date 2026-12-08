@@ -6,6 +6,7 @@ import { Flash } from "@/components/flash";
 import { requireAdmin } from "@/lib/auth";
 import { categoryLabel, num, num1, periodLabel, rupees } from "@/lib/format";
 import { deleteRunAction, finalizeAction, loadAttendanceLopAction, recalculateAction } from "../actions";
+import { SubmitButton } from "@/components/submit-button";
 
 export default async function PayrollRun({ params, searchParams }: PageProps<"/payroll/[id]">) {
   await requireAdmin();
@@ -40,8 +41,8 @@ export default async function PayrollRun({ params, searchParams }: PageProps<"/p
         </div>
         {draft && (
           <div className="flex gap-2">
-            <form action={deleteRunAction.bind(null, id)}><button className="btn-danger" type="submit">Delete draft</button></form>
-            <form action={finalizeAction.bind(null, id)}><button className="btn" type="submit" disabled={!slips.length}>Finalize</button></form>
+            <form action={deleteRunAction.bind(null, id)}><SubmitButton className="btn-danger" confirm="Delete this draft payroll run?">Delete draft</SubmitButton></form>
+            {slips.length > 0 && <form action={finalizeAction.bind(null, id)}><SubmitButton pendingText="Finalizing…" confirm="Finalize this month? Payslips will be locked and employees will see them.">Finalize</SubmitButton></form>}
           </div>
         )}
       </div>
@@ -99,10 +100,10 @@ export default async function PayrollRun({ params, searchParams }: PageProps<"/p
         </div>
         {draft && (
           <div className="flex flex-wrap gap-2">
-            <button className="btn-secondary" type="submit">Recalculate with these LOP days</button>
-            <button className="btn-secondary" type="submit" formAction={loadAttendanceLopAction.bind(null, id)}>
+            <SubmitButton className="btn-secondary" pendingText="Calculating…">Recalculate with these LOP days</SubmitButton>
+            <SubmitButton className="btn-secondary" formAction={loadAttendanceLopAction.bind(null, id)}>
               Load LOP from attendance and leave
-            </button>
+            </SubmitButton>
           </div>
         )}
       </form>

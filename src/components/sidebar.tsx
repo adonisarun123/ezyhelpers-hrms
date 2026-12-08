@@ -1,0 +1,104 @@
+"use client";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState } from "react";
+import {
+  CalendarIcon, CogIcon, DocIcon, HomeIcon, LogoutIcon, MenuIcon, PlaneIcon, UserIcon, UsersIcon, WalletIcon, XIcon,
+} from "./icons";
+
+const ICONS = { home: HomeIcon, users: UsersIcon, calendar: CalendarIcon, plane: PlaneIcon, wallet: WalletIcon, cog: CogIcon, doc: DocIcon };
+export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: number };
+
+function isActive(pathname: string, href: string) {
+  if (href === "/" || href === "/me") return pathname === href;
+  return pathname === href || pathname.startsWith(href + "/");
+}
+
+export function Sidebar({ items, email, role, logout }: {
+  items: NavItem[]; email: string; role: string; logout: () => Promise<void>;
+}) {
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  const initials = email.slice(0, 2).toUpperCase();
+
+  const nav = (
+    <nav className="flex flex-1 flex-col gap-1 px-3">
+      {items.map((it) => {
+        const Icon = ICONS[it.icon];
+        const active = isActive(pathname, it.href);
+        return (
+          <Link key={it.href} href={it.href} onClick={() => setOpen(false)}
+            className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${active ? "bg-white/15 text-white" : "text-brand-100 hover:bg-white/10 hover:text-white"}`}>
+            <Icon className="h-5 w-5 shrink-0" />
+            <span className="flex-1">{it.label}</span>
+            {it.badge ? <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-semibold text-amber-950">{it.badge}</span> : null}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+
+  const footer = (
+    <div className="border-t border-white/10 p-3">
+      <Link href="/account" onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-brand-100 hover:bg-white/10 hover:text-white">
+        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-xs font-semibold text-white">{initials}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-white">{email}</span>
+          <span className="block text-xs">{role === "hr_admin" ? "HR admin" : "Employee"}</span>
+        </span>
+        <UserIcon className="h-4 w-4" />
+      </Link>
+      <form action={logout}>
+        <button type="submit" className="mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-brand-100 hover:bg-white/10 hover:text-white">
+          <LogoutIcon className="h-5 w-5" /> Sign out
+        </button>
+      </form>
+    </div>
+  );
+
+  const brand = (
+    <div className="flex items-center gap-2 px-6 py-5">
+      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-lg font-bold text-brand-700">E</span>
+      <div>
+        <div className="font-semibold leading-tight text-white">EzyHelpers</div>
+        <div className="text-xs text-brand-100">HRMS</div>
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col bg-brand-800 lg:flex">
+        {brand}
+        {nav}
+        {footer}
+      </aside>
+
+      <header className="sticky top-0 z-30 flex items-center justify-between bg-brand-800 px-4 py-3 lg:hidden">
+        <div className="flex items-center gap-2">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white font-bold text-brand-700">E</span>
+          <span className="font-semibold text-white">EzyHelpers HRMS</span>
+        </div>
+        <button type="button" aria-label="Open menu" onClick={() => setOpen(true)} className="rounded-md p-2 text-white hover:bg-white/10">
+          <MenuIcon />
+        </button>
+      </header>
+
+      {open && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <div className="absolute inset-0 bg-slate-900/50" onClick={() => setOpen(false)} />
+          <aside className="absolute inset-y-0 left-0 flex w-72 flex-col bg-brand-800">
+            <div className="flex items-center justify-between pr-3">
+              {brand}
+              <button type="button" aria-label="Close menu" onClick={() => setOpen(false)} className="rounded-md p-2 text-white hover:bg-white/10">
+                <XIcon />
+              </button>
+            </div>
+            {nav}
+            {footer}
+          </aside>
+        </div>
+      )}
+    </>
+  );
+}

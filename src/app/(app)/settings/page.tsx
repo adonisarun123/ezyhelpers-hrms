@@ -7,6 +7,7 @@ import { DEFAULT_ESI, DEFAULT_PF, DEFAULT_PT } from "@/lib/payroll/rules";
 import { getStatutorySettings, missingRates } from "@/lib/settings";
 import { fillDraftRates, openTaxYear, saveRates } from "./actions";
 import { SettingsNav } from "./nav";
+import { SubmitButton } from "@/components/submit-button";
 
 function Num({ name, label, value, hint, step = "any", suffix }: {
   name: string; label: string; value: number | null; hint: number; step?: string; suffix: string;
@@ -103,7 +104,7 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
           </div>
         </section>
 
-        <button className="btn" type="submit">Save rates</button>
+        <SubmitButton pendingText="Saving…">Save rates</SubmitButton>
       </form>
 
       <section className="card space-y-4 p-5">
