@@ -36,6 +36,13 @@
       "when": 1796734627906,
       "tag": "0004_payslip_extras",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796737235388,
+      "tag": "0005_employee_profile",
+      "breakpoints": true
     }
   ]
 }

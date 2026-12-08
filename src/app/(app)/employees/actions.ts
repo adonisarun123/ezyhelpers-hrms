@@ -2,14 +2,14 @@
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { EmployeeSchema } from "@/lib/employee-schema";
+import { EmployeeSchema, SECTIONS, type Section } from "@/lib/employee-schema";
 import { db, schema } from "@/db";
 import { hashPassword, requireAdmin } from "@/lib/auth";
 
-function parse(fd: FormData) {
+function raw(fd: FormData): Record<string, unknown> {
   const get = (k: string) => String(fd.get(k) ?? "");
   const upper = (k: string) => get(k).toUpperCase();
-  return EmployeeSchema.safeParse({
+  return {
     empCode: get("empCode"),
     name: get("name"),
     email: get("email"),
@@ -22,10 +22,16 @@ function parse(fd: FormData) {
     dateOfJoining: get("dateOfJoining"),
     dateOfExit: get("dateOfExit"),
     dateOfBirth: get("dateOfBirth"),
+    gender: get("gender") || null,
+    fatherOrSpouseName: get("fatherOrSpouseName"),
+    address: get("address"),
+    emergencyContactName: get("emergencyContactName"),
+    emergencyContactPhone: get("emergencyContactPhone"),
     pan: upper("pan"),
     uan: get("uan"),
     esiNumber: get("esiNumber"),
-    bankAccount: get("bankAccount"),
+    bankName: get("bankName"),
+    bankAccount: get("bankAccount").replace(/\s/g, ""),
     bankIfsc: upper("bankIfsc"),
     basic: get("basic") || 0,
     hra: get("hra") || 0,
@@ -37,11 +43,15 @@ function parse(fd: FormData) {
     openingFy: get("openingFy") ? get("openingFy") : null,
     openingGross: get("openingGross") || 0,
     openingTds: get("openingTds") || 0,
-  });
+  };
+}
+
+function parse(fd: FormData) {
+  return EmployeeSchema.safeParse(raw(fd));
 }
 
 function fail(path: string, msg: string): never {
-  redirect(`${path}?error=${encodeURIComponent(msg)}`);
+  redirect(`${path}${path.includes("?") ? "&" : "?"}error=${encodeURIComponent(msg)}`);
 }
 
 function uniqueViolation(e: unknown) {
@@ -103,4 +113,29 @@ export async function setPortalAccess(id: number, fd: FormData) {
     throw e;
   }
   redirect(`${path}?ok=Portal+access+saved`);
+}
+
+const SECTION_SAVED: Record<Section, string> = {
+  job: "Job details saved", personal: "Personal details saved", salary: "Salary saved", bank: "Bank and ID numbers saved",
+};
+
+/** Saves one tab of the employee profile; other fields stay as they are. */
+export async function updateEmployeeSection(id: number, section: Section, fd: FormData) {
+  await requireAdmin();
+  const path = `/employees/${id}?tab=${section}`;
+  const current = await db.query.employees.findFirst({ where: eq(schema.employees.id, id) });
+  if (!current) fail("/employees", "Employee not found.");
+  const incoming = raw(fd);
+  const merged: Record<string, unknown> = { ...current };
+  for (const k of SECTIONS[section]) merged[k] = incoming[k];
+  const r = EmployeeSchema.safeParse(merged);
+  if (!r.success) fail(path, r.error.issues[0].message);
+  try {
+    await db.update(schema.employees).set({ ...r.data, updatedAt: new Date() }).where(eq(schema.employees.id, id));
+  } catch (e) {
+    if (uniqueViolation(e)) fail(path, "That employee code is already used.");
+    throw e;
+  }
+  revalidatePath("/employees");
+  redirect(`${path}&ok=${encodeURIComponent(SECTION_SAVED[section])}`);
 }

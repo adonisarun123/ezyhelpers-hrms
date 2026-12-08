@@ -21,6 +21,7 @@ export async function GET() {
   for (let r = 2; r <= 500; r++) {
     ws.getCell(r, 3).dataValidation = { type: "list", allowBlank: true, formulae: ['"Office staff,Field helper"'] };
     ws.getCell(r, 4).dataValidation = { type: "list", allowBlank: true, formulae: ['"Yes,No"'] };
+    ws.getCell(r, 18).dataValidation = { type: "list", allowBlank: true, formulae: ['"Female,Male,Other"'] };
   }
 
   const help = wb.addWorksheet("How to fill");

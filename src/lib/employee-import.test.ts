@@ -9,6 +9,7 @@ describe("employee import", () => {
     expect(rows[0].data).toMatchObject({
       empCode: "EH001", category: "office_staff", payrollStatus: "on_payroll",
       basic: 15000, hra: 6000, special: 9000, dateOfJoining: "2025-04-01", pan: "ABCDE1234F",
+      gender: "female", bankName: "HDFC Bank", fatherOrSpouseName: "Ramesh Sharma",
     });
   });
   it("explains bad rows and skips blank lines", () => {

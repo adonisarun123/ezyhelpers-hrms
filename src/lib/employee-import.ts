@@ -17,13 +17,20 @@ export const IMPORT_COLUMNS = [
   "PAN",
   "PF number (UAN)",
   "ESI number",
+  "Bank name",
   "Bank account number",
   "Bank IFSC",
+  "Gender",
+  "Father's or spouse's name",
+  "Address",
+  "Emergency contact name",
+  "Emergency contact number",
 ] as const;
 
 export const IMPORT_EXAMPLE = [
   "EH001", "Priya Sharma", "Office staff", "Yes", 30000, "Accounts Executive", "Accounts",
-  "priya@example.com", "9876543210", "01-04-2025", "15-08-1995", "ABCDE1234F", "100200300400", "", "123456789012", "HDFC0001234",
+  "priya@example.com", "9876543210", "01-04-2025", "15-08-1995", "ABCDE1234F", "100200300400", "", "HDFC Bank", "123456789012", "HDFC0001234",
+  "Female", "Ramesh Sharma", "12, 3rd Cross, Indiranagar, Bengaluru 560038", "Ramesh Sharma", "9876500000",
 ];
 
 export type ImportRow = { line: number; data?: EmployeeData; error?: string; code: string; name: string };
@@ -43,7 +50,11 @@ const HEADERS: Record<string, string> = {
   pan: "pan", "pf number uan": "uan", uan: "uan",
   "esi number": "esiNumber", "esi ip number": "esiNumber",
   "bank account number": "bankAccount", "bank account": "bankAccount", "account number": "bankAccount",
-  "bank ifsc": "bankIfsc", ifsc: "bankIfsc",
+  "bank ifsc": "bankIfsc", ifsc: "bankIfsc", "bank name": "bankName", bank: "bankName",
+  gender: "gender", "father s or spouse s name": "fatherOrSpouseName", "father or spouse name": "fatherOrSpouseName",
+  "father s name": "fatherOrSpouseName", address: "address",
+  "emergency contact name": "emergencyContactName", "emergency contact number": "emergencyContactPhone",
+  "emergency contact phone": "emergencyContactPhone",
 };
 
 /** Accepts a Date, DD-MM-YYYY, DD/MM/YYYY or YYYY-MM-DD. Returns YYYY-MM-DD, "" or null if unreadable. */
@@ -100,11 +111,16 @@ export function parseImport(table: unknown[][]): { rows: ImportRow[]; unknownHea
     const dob = toIsoDate(get("dateOfBirth"));
     if (dob === null) return bad("Date of birth should look like 15-08-1995.");
     const s = splitGross(Math.round(gross));
+    const g = text(raw.gender).toLowerCase();
+    const gender = g.startsWith("f") ? "female" : g.startsWith("m") ? "male" : g ? "other" : null;
 
     const r = EmployeeSchema.safeParse({
       empCode: code, name, email: text(raw.email), phone: text(raw.phone), category, payrollStatus,
       status: "active", designation: text(raw.designation), department: text(raw.department),
-      dateOfJoining: doj, dateOfExit: "", dateOfBirth: dob,
+      dateOfJoining: doj, dateOfExit: "", dateOfBirth: dob, gender,
+      fatherOrSpouseName: text(raw.fatherOrSpouseName), address: text(raw.address),
+      emergencyContactName: text(raw.emergencyContactName), emergencyContactPhone: text(raw.emergencyContactPhone),
+      bankName: text(raw.bankName),
       pan: text(raw.pan).toUpperCase(), uan: text(raw.uan).replace(/\s/g, ""), esiNumber: text(raw.esiNumber),
       bankAccount: text(raw.bankAccount).replace(/\s/g, ""), bankIfsc: text(raw.bankIfsc).toUpperCase(),
       basic: s.basic, hra: s.hra, special: s.special,

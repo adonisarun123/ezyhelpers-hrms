@@ -67,12 +67,15 @@ export async function confirmImport(fd: FormData) {
   }
   // Re-validate on the server rather than trusting the browser.
   const { rows: checked } = parseImport([
-    ["code", "name", "category", "payroll", "gross", "designation", "department", "email", "phone", "doj", "dob", "pan", "uan", "esi number", "bank account", "ifsc"],
+    ["code", "name", "category", "payroll", "gross", "designation", "department", "email", "phone", "doj", "dob", "pan", "uan", "esi number", "bank account", "ifsc",
+      "bank name", "gender", "father or spouse name", "address", "emergency contact name", "emergency contact number"],
     ...rows.filter((r) => r.data).map(({ data: d }) => [
       d!.empCode, d!.name, d!.category === "field_helper" ? "Field helper" : "Office staff",
       d!.payrollStatus === "on_payroll" ? "Yes" : "No", String(d!.basic + d!.hra + d!.special),
       d!.designation ?? "", d!.department ?? "", d!.email ?? "", d!.phone ?? "", d!.dateOfJoining ?? "",
       d!.dateOfBirth ?? "", d!.pan ?? "", d!.uan ?? "", d!.esiNumber ?? "", d!.bankAccount ?? "", d!.bankIfsc ?? "",
+      d!.bankName ?? "", d!.gender ?? "", d!.fatherOrSpouseName ?? "", d!.address ?? "",
+      d!.emergencyContactName ?? "", d!.emergencyContactPhone ?? "",
     ]),
   ]);
   const good = checked.filter((r) => r.data).map((r) => r.data!);
