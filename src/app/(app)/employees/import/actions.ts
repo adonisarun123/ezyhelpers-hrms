@@ -1,4 +1,5 @@
 "use server";
+import { audit } from "@/lib/audit";
 import ExcelJS from "exceljs";
 import { inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -83,6 +84,7 @@ export async function confirmImport(fd: FormData) {
   if (good.length) {
     const res = await db.insert(schema.employees).values(good).onConflictDoNothing().returning({ id: schema.employees.id });
     added = res.length;
+    if (added) await audit("import", "employee", null, `Imported ${added} employee(s) from a spreadsheet`, { codes: good.map((g) => g.empCode) });
   }
   revalidatePath("/employees");
   const skipped = good.length - added;

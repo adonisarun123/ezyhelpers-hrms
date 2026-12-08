@@ -98,6 +98,9 @@ export async function calculateRun(
   );
   const rules = await loadRules(financialYearOf(run.year, run.month));
   const fromAttendance = opts.fromAttendance ? await monthSummaries(staff, run.year, run.month) : null;
+  const fy = financialYearOf(run.year, run.month);
+  const decls = new Map((await db.select().from(schema.taxDeclarations).where(eq(schema.taxDeclarations.fyStart, fy)))
+    .map((d) => [d.employeeId, d]));
 
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -126,12 +129,16 @@ export async function calculateRun(
             ptApplicable: e.ptApplicable,
             tdsApplicable: e.tdsApplicable,
             dateOfBirth: e.dateOfBirth,
+            declaration: decls.get(e.id)?.status === "approved" ? decls.get(e.id) : null,
           },
           { year: run.year, month: run.month, lopDays: lop, extras },
           ytd,
           rules,
         );
         if (ytd.warning && c.projectedAnnualTax > 0) warnings.push(`${e.empCode} ${e.name}: ${ytd.warning}`);
+        if (decls.get(e.id)?.status === "submitted") {
+          warnings.push(`${e.empCode} ${e.name}: has a tax declaration waiting for approval, so TDS uses the new regime for now. Review it under Income tax.`);
+        }
         await tx.insert(payslips).values({
           runId,
           employeeId: e.id,
@@ -167,6 +174,7 @@ export async function calculateRun(
           esiEmployer: c.esiEmployer,
           pt: c.pt,
           tds: c.tds,
+          taxRegime: c.taxRegime,
           totalDeductions: c.totalDeductions,
           net: c.net,
           employerCost: c.employerCost,

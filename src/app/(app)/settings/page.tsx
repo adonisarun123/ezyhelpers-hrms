@@ -5,7 +5,7 @@ import { Flash } from "@/components/flash";
 import { requireAdmin } from "@/lib/auth";
 import { DEFAULT_ESI, DEFAULT_PF, DEFAULT_PT } from "@/lib/payroll/rules";
 import { getStatutorySettings, missingRates } from "@/lib/settings";
-import { fillDraftRates, openTaxYear, saveRates } from "./actions";
+import { fillDraftRates, openTaxYear, saveEmployer, saveRates } from "./actions";
 import { SettingsNav } from "./nav";
 import { SubmitButton } from "@/components/submit-button";
 
@@ -118,7 +118,7 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
           <ul className="divide-y divide-slate-100 text-sm">
             {years.map((y) => (
               <li key={y.fyStart} className="flex items-center justify-between py-2">
-                <span>{fyLabel(y.fyStart)} · {y.slabs.length} slabs · standard deduction ₹{y.standardDeduction.toLocaleString("en-IN")}</span>
+                <span>{fyLabel(y.fyStart)} · {y.slabs.length} slabs · standard deduction ₹{y.standardDeduction.toLocaleString("en-IN")}{y.oldRegime ? " · old regime set" : ""}</span>
                 <Link className="text-brand-700 hover:underline" href={`/settings/tax/${y.fyStart}`}>Edit</Link>
               </li>
             ))}
@@ -134,6 +134,32 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
           <button className="btn-secondary" type="submit">Open</button>
         </form>
       </section>
+
+      <form action={saveEmployer} className="card space-y-4 p-5">
+        <div>
+          <h2 className="font-semibold">Employer details</h2>
+          <p className="text-sm text-slate-500">Printed on Form 16 and the 24Q working sheet.</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {([
+            ["employerName", "Company name", s.employerName, ""],
+            ["employerTan", "TAN", s.employerTan, "BLRE12345A"],
+            ["employerPan", "Company PAN", s.employerPan, "ABCDE1234F"],
+            ["responsiblePerson", "Person signing Form 16", s.responsiblePerson, ""],
+            ["responsibleDesignation", "Their designation", s.responsibleDesignation, "e.g. Director"],
+          ] as const).map(([n, l, v, ph]) => (
+            <div key={n}>
+              <label className="label" htmlFor={n}>{l}</label>
+              <input className={`input ${n === "employerTan" || n === "employerPan" ? "uppercase" : ""}`} id={n} name={n} defaultValue={v ?? ""} placeholder={ph} />
+            </div>
+          ))}
+          <div className="sm:col-span-2">
+            <label className="label" htmlFor="employerAddress">Company address</label>
+            <textarea className="input min-h-16" id="employerAddress" name="employerAddress" defaultValue={s.employerAddress ?? ""} />
+          </div>
+        </div>
+        <SubmitButton className="btn-secondary" pendingText="Saving…">Save employer details</SubmitButton>
+      </form>
     </div>
   );
 }

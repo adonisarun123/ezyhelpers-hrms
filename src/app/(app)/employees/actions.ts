@@ -1,4 +1,5 @@
 "use server";
+import { audit, changes } from "@/lib/audit";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -67,6 +68,7 @@ export async function createEmployee(fd: FormData) {
   try {
     const [row] = await db.insert(schema.employees).values(r.data).returning({ id: schema.employees.id });
     id = row.id;
+    await audit("create", "employee", r.data.empCode, `Added employee ${r.data.name} (${r.data.empCode})`);
   } catch (e) {
     if (uniqueViolation(e)) fail("/employees/new", "That employee code is already used.");
     throw e;
@@ -80,6 +82,7 @@ export async function updateEmployee(id: number, fd: FormData) {
   const path = `/employees/${id}`;
   const r = parse(fd);
   if (!r.success) fail(path, r.error.issues[0].message);
+  const prev = await db.query.employees.findFirst({ where: eq(schema.employees.id, id) });
   try {
     await db
       .update(schema.employees)
@@ -89,6 +92,7 @@ export async function updateEmployee(id: number, fd: FormData) {
     if (uniqueViolation(e)) fail(path, "That employee code is already used.");
     throw e;
   }
+  if (prev) await audit("update", "employee", prev.empCode, `Edited ${prev.name}`, changes(prev, r.data, ["bankAccount", "pan", "uan", "esiNumber"]));
   revalidatePath("/employees");
   redirect(`${path}?ok=Saved`);
 }
@@ -112,6 +116,7 @@ export async function setPortalAccess(id: number, fd: FormData) {
     if (uniqueViolation(e)) fail(path, "That login email is already used by another account.");
     throw e;
   }
+  await audit(existing ? "update" : "create", "user", email, `${existing ? "Reset" : "Created"} employee login ${email}`);
   redirect(`${path}?ok=Portal+access+saved`);
 }
 
@@ -132,6 +137,8 @@ export async function updateEmployeeSection(id: number, section: Section, fd: Fo
   if (!r.success) fail(path, r.error.issues[0].message);
   try {
     await db.update(schema.employees).set({ ...r.data, updatedAt: new Date() }).where(eq(schema.employees.id, id));
+    const diff = changes(current, r.data, ["bankAccount", "pan", "uan", "esiNumber"]);
+    if (Object.keys(diff).length) await audit("update", "employee", current.empCode, `Edited ${current.name}: ${section}`, diff);
   } catch (e) {
     if (uniqueViolation(e)) fail(path, "That employee code is already used.");
     throw e;

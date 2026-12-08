@@ -1,4 +1,5 @@
 "use server";
+import { audit, changes } from "@/lib/audit";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -51,8 +52,9 @@ export async function saveRates(fd: FormData) {
   if (values.pfEpsPct !== null && values.pfEmployerPct !== null && values.pfEpsPct > values.pfEmployerPct) {
     return back("/settings", "error=EPS+%25+cannot+be+more+than+the+employer+PF+%25");
   }
-  await getStatutorySettings();
+  const before = await getStatutorySettings();
   await db.update(schema.statutorySettings).set(values).where(eq(schema.statutorySettings.id, 1));
+  await audit("update", "statutory_rates", 1, "Changed PF, ESI or PT rates", changes(before, values));
   revalidatePath("/settings");
   back("/settings", "ok=Rates+saved");
 }
@@ -78,8 +80,55 @@ export async function fillDraftRates() {
     ptFebruary: pick(s.ptFebruary, DEFAULT_PT.february),
     updatedAt: new Date(),
   }).where(eq(schema.statutorySettings.id, 1));
+  await audit("update", "statutory_rates", 1, "Filled empty rates with draft suggestions");
   revalidatePath("/settings");
   back("/settings", "ok=Empty+fields+filled+with+draft+suggestions.+Have+your+CA+check+them.");
+}
+
+function parseSlabs(fd: FormData, prefix = "", max = 10) {
+  const slabs: { upTo: number | null; ratePct: number }[] = [];
+  for (let i = 0; i < max; i++) {
+    const rate = numOrNull(fd, `${prefix}rate_${i}`, { min: 0, max: 100 });
+    const upTo = numOrNull(fd, `${prefix}upTo_${i}`, { min: 1, int: true });
+    if (rate === null && upTo === null) continue;
+    if (rate === null) throw new Error(`Slab ${i + 1} needs a rate`);
+    slabs.push({ upTo, ratePct: rate });
+  }
+  if (!slabs.length) throw new Error("Add at least one slab");
+  for (let i = 0; i < slabs.length; i++) {
+    const last = i === slabs.length - 1;
+    if (last && slabs[i].upTo !== null) throw new Error("Leave 'up to' empty on the last slab (no upper limit)");
+    if (!last && slabs[i].upTo === null) throw new Error("Only the last slab can have an empty 'up to'");
+    if (i > 0 && !last && slabs[i].upTo! <= slabs[i - 1].upTo!) throw new Error("Slab limits must go up");
+  }
+  return slabs;
+}
+
+export async function saveOldRegime(fyStart: number, fd: FormData) {
+  await requireAdmin();
+  const path = `/settings/tax/${fyStart}`;
+  const prev = await db.query.taxYears.findFirst({ where: eq(schema.taxYears.fyStart, fyStart) });
+  if (!prev) return back(path, "error=Save+the+new-regime+figures+first");
+  let oldRegime;
+  try {
+    const req = (k: string, max?: number) => {
+      const n = numOrNull(fd, `o_${k}`, { min: 0, max });
+      if (n === null) throw new Error("Fill in every old-regime amount");
+      return n;
+    };
+    oldRegime = {
+      standardDeduction: req("standardDeduction"), rebateIncomeLimit: req("rebateIncomeLimit"), rebateMax: req("rebateMax"),
+      cap80c: req("cap80c"), cap80d: req("cap80d"), capHomeLoanInterest: req("capHomeLoanInterest"), cap80ccd1b: req("cap80ccd1b"),
+      hraMetroPct: req("hraMetroPct", 100), hraOtherPct: req("hraOtherPct", 100),
+      slabs: parseSlabs(fd, "o_", 6),
+    };
+  } catch (e) {
+    return back(path, `error=${encodeURIComponent((e as Error).message)}#old`);
+  }
+  await db.update(schema.taxYears).set({ oldRegime, updatedAt: new Date() }).where(eq(schema.taxYears.fyStart, fyStart));
+  await audit("update", "tax_year", fyStart, `Saved old-regime rules for FY ${fyStart}-${String(fyStart + 1).slice(2)}`, changes(prev.oldRegime ?? {}, oldRegime));
+  revalidatePath(path);
+  back(path, "ok=Old-regime+rules+saved");
 }
 
 export async function saveTaxYear(fyStart: number, fd: FormData) {
@@ -92,21 +141,7 @@ export async function saveTaxYear(fyStart: number, fd: FormData) {
       if (n === null) throw new Error("Fill in every amount above the slab table");
       return n;
     };
-    const slabs: { upTo: number | null; ratePct: number }[] = [];
-    for (let i = 0; i < 10; i++) {
-      const rate = numOrNull(fd, `rate_${i}`, { min: 0, max: 100 });
-      const upTo = numOrNull(fd, `upTo_${i}`, { min: 1, int: true });
-      if (rate === null && upTo === null) continue;
-      if (rate === null) throw new Error(`Slab ${i + 1} needs a rate`);
-      slabs.push({ upTo, ratePct: rate });
-    }
-    if (!slabs.length) throw new Error("Add at least one slab");
-    for (let i = 0; i < slabs.length; i++) {
-      const last = i === slabs.length - 1;
-      if (last && slabs[i].upTo !== null) throw new Error("Leave 'up to' empty on the last slab (no upper limit)");
-      if (!last && slabs[i].upTo === null) throw new Error("Only the last slab can have an empty 'up to'");
-      if (i > 0 && !last && slabs[i].upTo! <= slabs[i - 1].upTo!) throw new Error("Slab limits must go up");
-    }
+    const slabs = parseSlabs(fd);
     row = {
       fyStart,
       standardDeduction: req("standardDeduction"),
@@ -120,7 +155,9 @@ export async function saveTaxYear(fyStart: number, fd: FormData) {
   } catch (e) {
     return back(path, `error=${encodeURIComponent((e as Error).message)}`);
   }
+  const prevTax = await db.query.taxYears.findFirst({ where: eq(schema.taxYears.fyStart, fyStart) });
   await db.insert(schema.taxYears).values(row).onConflictDoUpdate({ target: schema.taxYears.fyStart, set: row });
+  await audit(prevTax ? "update" : "create", "tax_year", fyStart, `Saved income-tax slabs for FY ${fyStart}-${String(fyStart + 1).slice(2)}`, changes(prevTax ?? {}, row));
   revalidatePath("/settings");
   back(path, "ok=Saved");
 }
@@ -135,6 +172,7 @@ export async function openTaxYear(fd: FormData) {
 export async function deleteTaxYear(fyStart: number) {
   await requireAdmin();
   await db.delete(schema.taxYears).where(eq(schema.taxYears.fyStart, fyStart));
+  await audit("delete", "tax_year", fyStart, `Removed income-tax slabs for FY ${fyStart}-${String(fyStart + 1).slice(2)}`);
   revalidatePath("/settings");
   back("/settings", "ok=Tax+year+removed");
 }
@@ -144,6 +182,7 @@ export async function saveWeeklyOff(fd: FormData) {
   const days = fd.getAll("weeklyOff").map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6);
   await getStatutorySettings();
   await db.update(schema.statutorySettings).set({ weeklyOff: days, updatedAt: new Date() }).where(eq(schema.statutorySettings.id, 1));
+  await audit("update", "weekly_off", 1, "Changed weekly off days", { days });
   revalidatePath("/settings/holidays");
   back("/settings/holidays", "ok=Weekly+off+saved");
 }
@@ -155,13 +194,16 @@ export async function addHoliday(fd: FormData) {
   if (!isIsoDate(date) || !name) back("/settings/holidays", "error=Enter+a+date+and+a+name");
   await db.insert(schema.holidays).values({ date: String(date), name })
     .onConflictDoUpdate({ target: schema.holidays.date, set: { name } });
+  await audit("create", "holiday", String(date), `Added holiday ${name} on ${date}`);
   revalidatePath("/settings/holidays");
   back("/settings/holidays", "ok=Holiday+saved");
 }
 
 export async function deleteHoliday(id: number) {
   await requireAdmin();
+  const h = await db.query.holidays.findFirst({ where: eq(schema.holidays.id, id) });
   await db.delete(schema.holidays).where(eq(schema.holidays.id, id));
+  if (h) await audit("delete", "holiday", h.date, `Removed holiday ${h.name} on ${h.date}`);
   revalidatePath("/settings/holidays");
   back("/settings/holidays", "ok=Holiday+removed");
 }
@@ -181,6 +223,24 @@ export async function saveLeaveType(id: number | null, fd: FormData) {
   } catch {
     back("/settings/leave-types", "error=That+code+is+already+used");
   }
+  await audit(id ? "update" : "create", "leave_type", id ?? code, `Saved leave type ${code} (${name})`, values);
   revalidatePath("/settings/leave-types");
   back("/settings/leave-types", "ok=Leave+type+saved");
+}
+
+export async function saveEmployer(fd: FormData) {
+  await requireAdmin();
+  const get = (k: string) => String(fd.get(k) ?? "").trim() || null;
+  const values = {
+    employerName: get("employerName"), employerAddress: get("employerAddress"),
+    employerTan: get("employerTan")?.toUpperCase() ?? null, employerPan: get("employerPan")?.toUpperCase() ?? null,
+    responsiblePerson: get("responsiblePerson"), responsibleDesignation: get("responsibleDesignation"),
+  };
+  if (values.employerTan && !/^[A-Z]{4}[0-9]{5}[A-Z]$/.test(values.employerTan)) back("/settings", "error=TAN+should+look+like+BLRE12345A");
+  if (values.employerPan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(values.employerPan)) back("/settings", "error=PAN+should+look+like+ABCDE1234F");
+  const before = await getStatutorySettings();
+  await db.update(schema.statutorySettings).set({ ...values, updatedAt: new Date() }).where(eq(schema.statutorySettings.id, 1));
+  await audit("update", "employer", 1, "Changed employer details", changes(before, values));
+  revalidatePath("/settings");
+  back("/settings", "ok=Employer+details+saved");
 }

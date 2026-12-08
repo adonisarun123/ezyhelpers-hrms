@@ -1,4 +1,6 @@
 "use server";
+import { audit } from "@/lib/audit";
+import { periodLabel } from "@/lib/format";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
@@ -8,7 +10,8 @@ export async function createRunAction(fd: FormData) {
   await requireAdmin();
   const [y, m] = String(fd.get("period") ?? "").split("-").map(Number);
   if (!y || !m || m < 1 || m > 12) redirect("/payroll?error=Choose+a+month");
-  const { run } = await createRun(y, m);
+  const { run, created } = await createRun(y, m);
+  if (created) await audit("create", "payroll", run.id, `Started payroll for ${periodLabel(y, m)}`);
   revalidatePath("/payroll");
   redirect(`/payroll/${run.id}`);
 }
@@ -33,6 +36,8 @@ export async function recalculateAction(runId: number, fd: FormData) {
   let msg: string;
   try {
     const r = await calculateRun(runId, inputs);
+    const extras = Object.entries(inputs).filter(([, v]) => v.incentive || v.reimbursement || v.recovery);
+    await audit("update", "payroll", runId, `Saved monthly changes and recalculated payroll #${runId}`, { inputs: Object.fromEntries(extras) });
     msg = r.errors.length ? "error=Some+payslips+could+not+be+calculated.+See+the+notes+below." : "ok=Saved.+Payslips+are+updated.";
   } catch (e) {
     msg = `error=${encodeURIComponent((e as Error).message)}`;
@@ -44,6 +49,7 @@ export async function recalculateAction(runId: number, fd: FormData) {
 export async function finalizeAction(runId: number) {
   await requireAdmin();
   await finalizeRun(runId);
+  await audit("finalize", "payroll", runId, `Finalized payroll #${runId}`);
   revalidatePath(`/payroll/${runId}`);
   redirect(`/payroll/${runId}?ok=Finalized.+Payslips+are+now+locked+and+visible+to+employees.`);
 }
@@ -51,6 +57,7 @@ export async function finalizeAction(runId: number) {
 export async function deleteRunAction(runId: number) {
   await requireAdmin();
   await deleteDraftRun(runId);
+  await audit("delete", "payroll", runId, `Deleted draft payroll #${runId}`);
   revalidatePath("/payroll");
   redirect("/payroll?ok=Draft+run+deleted");
 }
@@ -60,6 +67,7 @@ export async function loadAttendanceLopAction(runId: number) {
   let msg: string;
   try {
     const r = await calculateRun(runId, {}, { fromAttendance: true });
+    await audit("update", "payroll", runId, `Reloaded unpaid days from attendance for payroll #${runId}`);
     msg = r.errors.length ? "error=Some+payslips+could+not+be+calculated.+See+notes+below." : "ok=Unpaid+days+reloaded+from+attendance+and+leave";
   } catch (e) {
     msg = `error=${encodeURIComponent((e as Error).message)}`;

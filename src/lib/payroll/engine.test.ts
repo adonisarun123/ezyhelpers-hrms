@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   annualTax,
+  hraExemption,
+  taxWorking,
   computePayslip,
   monthsRemainingInFy,
   OffPayrollError,
@@ -158,5 +160,46 @@ describe("one-off pay and deductions", () => {
   });
   it("refuses a recovery larger than the pay", () => {
     expect(() => calc(base, { ...nov2026, extras: { recovery: 50000 } })).toThrow(/more than this month/);
+  });
+});
+
+describe("old regime", () => {
+  const tax = defaultTaxYear(2026);
+  const decl = { regime: "old" as const, rentMonthly: 25000, metroCity: false, sec80c: 150000, sec80d: 25000, homeLoanInterest: 0, nps80ccd1b: 0 };
+  const year = { gross: 1200000, basic: 600000, hra: 240000, professionalTax: 2500, rentMonths: 12 };
+  it("works out HRA exemption as the least of the three limits", () => {
+    expect(hraExemption(600000, 240000, 300000, false, tax.oldRegime!)).toBe(240000);
+    expect(hraExemption(600000, 240000, 120000, false, tax.oldRegime!)).toBe(60000);
+    expect(hraExemption(600000, 240000, 0, true, tax.oldRegime!)).toBe(0);
+  });
+  it("computes tax with deductions", () => {
+    const w = taxWorking(year, decl, tax);
+    expect(w.incomeFromSalary).toBe(907500);
+    expect(w.taxableIncome).toBe(732500);
+    expect(w.tax).toBe(61360);
+  });
+  it("applies the rebate up to the limit without marginal relief above it", () => {
+    const at = (taxable: number) => taxWorking({ ...year, gross: taxable + 50000, hra: 0, professionalTax: 0 },
+      { ...decl, rentMonthly: 0, sec80c: 0, sec80d: 0 }, tax).tax;
+    expect(at(490000)).toBe(0);
+    expect(at(510000)).toBe(15080);
+  });
+  it("caps deductions", () => {
+    const w = taxWorking(year, { ...decl, sec80c: 500000, homeLoanInterest: 900000 }, tax);
+    expect(w.sec80c).toBe(150000);
+    expect(w.homeLoanInterest).toBe(200000);
+  });
+  it("uses the declaration in monthly TDS", () => {
+    const s = { ...base, basic: 50000, hra: 20000, special: 30000 };
+    const newR = calc(s, { year: 2026, month: 4, lopDays: 0 });
+    const oldR = calc({ ...s, declaration: decl }, { year: 2026, month: 4, lopDays: 0 });
+    expect(oldR.taxRegime).toBe("old");
+    expect(oldR.projectedAnnualTax).toBe(61360);
+    expect(newR.taxRegime).toBe("new");
+    expect(oldR.tds).toBe(Math.round(61360 / 12));
+  });
+  it("refuses the old regime when its rules are missing", () => {
+    const rules = { ...defaultRules(2026), tax: { ...tax, oldRegime: null } };
+    expect(() => computePayslip({ ...base, declaration: decl }, { year: 2026, month: 4, lopDays: 0 }, ZERO, rules)).toThrow(/Old-regime/);
   });
 });

@@ -33,6 +33,22 @@ export type TaxYearRules = {
   cessRate: number;
   /** Surcharge is not implemented; payroll refuses incomes above this. */
   surchargeThreshold: number;
+  /** Rules for staff who choose the old regime; null until HR fills them in. */
+  oldRegime?: OldRegimeRules | null;
+};
+
+export type OldRegimeRules = {
+  standardDeduction: number;
+  slabs: TaxSlab[];
+  rebateIncomeLimit: number;
+  rebateMax: number;
+  cap80c: number;
+  cap80d: number;
+  capHomeLoanInterest: number;
+  cap80ccd1b: number;
+  /** HRA exemption limit as a share of Basic: metro cities and elsewhere. */
+  hraMetroRate: number;
+  hraOtherRate: number;
 };
 
 export type StatutoryRules = {
@@ -71,6 +87,31 @@ export const DEFAULT_SLABS: TaxSlab[] = [
   { upTo: null, rate: 0.3 },
 ];
 
+/**
+ * DRAFT: old regime as commonly published (₹2.5L nil slab, 87A rebate up to ₹5L
+ * income, ₹50,000 standard deduction, 80C ₹1.5L, home-loan interest ₹2L).
+ * 80D here is one combined cap for self, family and parents. Every value needs CA review.
+ */
+export function defaultOldRegime(): OldRegimeRules {
+  return {
+    standardDeduction: 50000,
+    slabs: [
+      { upTo: 250000, rate: 0 },
+      { upTo: 500000, rate: 0.05 },
+      { upTo: 1000000, rate: 0.2 },
+      { upTo: null, rate: 0.3 },
+    ],
+    rebateIncomeLimit: 500000,
+    rebateMax: 12500,
+    cap80c: 150000,
+    cap80d: 50000,
+    capHomeLoanInterest: 200000,
+    cap80ccd1b: 50000,
+    hraMetroRate: 0.5,
+    hraOtherRate: 0.4,
+  };
+}
+
 export function defaultTaxYear(fyStart: number): TaxYearRules {
   return {
     fyStart,
@@ -80,6 +121,7 @@ export function defaultTaxYear(fyStart: number): TaxYearRules {
     rebateMax: 60000,
     cessRate: 0.04,
     surchargeThreshold: 5000000,
+    oldRegime: defaultOldRegime(),
   };
 }
 

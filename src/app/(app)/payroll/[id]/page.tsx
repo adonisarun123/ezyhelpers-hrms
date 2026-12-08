@@ -10,6 +10,7 @@ import { requireAdmin } from "@/lib/auth";
 import { monthSummaries } from "@/lib/attendance";
 import { categoryLabel, num, num1, periodLabel, rupees } from "@/lib/format";
 import { deleteRunAction, finalizeAction, loadAttendanceLopAction, recalculateAction } from "../actions";
+import { saveChallan } from "../../tax/actions";
 
 function Step({ n, title, done, active, children, id }: {
   n: number; title: string; done?: boolean; active?: boolean; children: React.ReactNode; id?: string;
@@ -168,7 +169,7 @@ export default async function PayrollRun({ params, searchParams }: PageProps<"/p
         </Step>
       )}
 
-      <Step n={draft ? 4 : 2} title="Pay salaries and file returns" done={false} active={!draft}>
+      <Step id="file" n={draft ? 4 : 2} title="Pay salaries and file returns" done={false} active={!draft}>
         <div className="space-y-4 p-5">
           {draft && <p className="text-sm text-amber-800">These files are drafts until you finalize.</p>}
           <div className="grid gap-3 sm:grid-cols-2">
@@ -185,6 +186,23 @@ export default async function PayrollRun({ params, searchParams }: PageProps<"/p
             ))}
           </div>
           <p className="text-xs text-slate-500">Check the EPF and ESIC file layouts against the current portal templates before your first upload.</p>
+          {!draft && sum((s) => s.tds) > 0 && (
+            <form action={saveChallan.bind(null, id)} className="rounded-lg border border-slate-200 p-4">
+              <h3 className="font-medium">TDS deposit for this month</h3>
+              <p className="mb-3 text-sm text-slate-500">
+                After paying {rupees(sum((s) => s.tds))} TDS to the government, copy these from the challan receipt. They go on Form 16 and the 24Q sheet.
+              </p>
+              <div className="flex flex-wrap items-end gap-3">
+                <div><label className="label" htmlFor="tdsBsrCode">BSR code</label>
+                  <input className="input w-32" id="tdsBsrCode" name="tdsBsrCode" inputMode="numeric" pattern="[0-9]{7}" placeholder="7 digits" defaultValue={run.tdsBsrCode ?? ""} /></div>
+                <div><label className="label" htmlFor="tdsDepositDate">Date of deposit</label>
+                  <input className="input" id="tdsDepositDate" name="tdsDepositDate" type="date" defaultValue={run.tdsDepositDate ?? ""} /></div>
+                <div><label className="label" htmlFor="tdsChallanSerial">Challan serial no.</label>
+                  <input className="input w-32" id="tdsChallanSerial" name="tdsChallanSerial" inputMode="numeric" pattern="[0-9]{1,5}" placeholder="Up to 5 digits" defaultValue={run.tdsChallanSerial ?? ""} /></div>
+                <SubmitButton className="btn-secondary" pendingText="Saving…">Save</SubmitButton>
+              </div>
+            </form>
+          )}
           {statutoryIssues.length > 0 && (
             <ul className="list-disc space-y-1 pl-5 text-sm text-amber-800">
               {statutoryIssues.map((w) => <li key={w}>{w}</li>)}
