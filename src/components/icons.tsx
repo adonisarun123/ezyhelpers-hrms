@@ -27,3 +27,6 @@ export const AlertIcon = base(["M12 9v4", "M12 17h.01", "M10.3 3.9 2.4 17.6A2 2 
 export const UserIcon = base(["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z", "M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"]);
 export const ChevronRight = base(["m9 6 6 6-6 6"]);
 export const ChevronLeft = base(["m15 6-6 6 6 6"]);
+export const BriefcaseIcon = base(["M4 8.5A1.5 1.5 0 0 1 5.5 7h13A1.5 1.5 0 0 1 20 8.5v10a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-10Z", "M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7", "M4 13h16"]);
+export const UploadIcon = base(["M12 16V4", "m7 9 5-5 5 5", "M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16"]);
+export const StarIcon = base("m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9L12 3.5Z");

@@ -20,6 +20,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       { href: "/leave", label: "Leave", icon: "plane", badge: pending },
       { href: "/payroll", label: "Payroll", icon: "wallet" },
       { href: "/tax", label: "Income tax", icon: "doc", badge: pendingTax },
+      { href: "/hiring", label: "Hiring", icon: "briefcase" },
       { href: "/settings", label: "Settings", icon: "cog" },
     ];
   } else {
