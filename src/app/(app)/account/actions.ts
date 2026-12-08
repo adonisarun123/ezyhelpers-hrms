@@ -1,4 +1,5 @@
 "use server";
+import { audit } from "@/lib/audit";
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
@@ -19,5 +20,6 @@ export async function changePassword(fd: FormData) {
     .update(schema.users)
     .set({ passwordHash: await hashPassword(next) })
     .where(eq(schema.users.id, session.userId));
+  await audit("update", "user", session.userId, "Changed own password");
   redirect("/account?ok=Password+changed");
 }

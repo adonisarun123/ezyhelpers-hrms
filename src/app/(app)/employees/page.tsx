@@ -5,11 +5,14 @@ import { PlusIcon, SearchIcon } from "@/components/icons";
 import { EmptyState, PageHeader } from "@/components/page-header";
 import { requireAdmin } from "@/lib/auth";
 import { categoryLabel, rupees } from "@/lib/format";
+import { missingDetails } from "@/lib/profile";
+import { getStatutorySettings } from "@/lib/settings";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export default async function Employees({ searchParams }: PageProps<"/employees">) {
   await requireAdmin();
+  const esiLimit = (await getStatutorySettings()).esiWageLimit ?? undefined;
   const sp = await searchParams;
   const q = one(sp.q).trim().toLowerCase();
   const category = one(sp.category);
@@ -29,12 +32,15 @@ export default async function Employees({ searchParams }: PageProps<"/employees"
       <PageHeader
         title="Employees"
         subtitle={`${list.length} of ${all.length} shown`}
-        actions={<Link href="/employees/new" className="btn"><PlusIcon className="h-4 w-4" /> Add employee</Link>}
+        actions={<>
+          <Link href="/employees/import" className="btn-secondary">Import from Excel</Link>
+          <Link href="/employees/new" className="btn"><PlusIcon className="h-4 w-4" /> Add employee</Link>
+        </>}
       />
       <form className="card mb-4 grid gap-3 p-4 sm:grid-cols-[1fr_auto_auto_auto_auto]">
         <div className="relative">
           <SearchIcon className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
-          <input className="input pl-9" name="q" defaultValue={q} placeholder="Search name, code, phone…" aria-label="Search" />
+          <input className="input pl-9!" name="q" defaultValue={q} placeholder="Search name, code, phone…" aria-label="Search" />
         </div>
         <select className="input" name="category" defaultValue={category} aria-label="Category">
           <option value="">All categories</option>
@@ -67,7 +73,7 @@ export default async function Employees({ searchParams }: PageProps<"/employees"
         ) : (
           <table className="table">
             <thead>
-              <tr><th>Employee</th><th>Category</th><th>Payroll</th><th className="text-right">Monthly gross</th><th>Status</th></tr>
+              <tr><th>Employee</th><th>Category</th><th>Payroll</th><th className="text-right">Monthly gross</th><th>Details</th></tr>
             </thead>
             <tbody>
               {list.map((e) => (
@@ -92,7 +98,14 @@ export default async function Employees({ searchParams }: PageProps<"/employees"
                       : <span className="badge bg-slate-100 text-slate-600">Not on payroll</span>}
                   </td>
                   <td className="text-right tabular-nums">{e.payrollStatus === "on_payroll" ? rupees(e.basic + e.hra + e.special) : "—"}</td>
-                  <td>{e.status === "active" ? <span className="text-emerald-700">Active</span> : <span className="text-slate-500">Exited</span>}</td>
+                  <td>
+                    {e.status === "exited" ? <span className="text-slate-500">Has left</span> : (() => {
+                      const n = missingDetails(e, esiLimit).length;
+                      return n === 0
+                        ? <span className="text-sm text-emerald-700">Complete</span>
+                        : <Link href={`/employees/${e.id}`} className="badge bg-amber-50 text-amber-800 hover:bg-amber-100">{n} missing</Link>;
+                    })()}
+                  </td>
                 </tr>
               ))}
             </tbody>

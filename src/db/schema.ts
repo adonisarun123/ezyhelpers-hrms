@@ -20,6 +20,8 @@ export const employeeStatusEnum = pgEnum("employee_status", ["active", "exited"]
 export const esiModeEnum = pgEnum("esi_mode", ["auto", "yes", "no"]);
 export const runStatusEnum = pgEnum("run_status", ["draft", "finalized"]);
 export const attendanceStatusEnum = pgEnum("attendance_status", ["present", "absent", "half_day"]);
+export const taxRegimeEnum = pgEnum("tax_regime", ["new", "old"]);
+export const declarationStatusEnum = pgEnum("declaration_status", ["submitted", "approved", "rejected"]);
 export const leaveStatusEnum = pgEnum("leave_status", ["pending", "approved", "rejected", "cancelled"]);
 
 export const employees = pgTable("employees", {
@@ -36,9 +38,15 @@ export const employees = pgTable("employees", {
   dateOfJoining: date("date_of_joining"),
   dateOfExit: date("date_of_exit"),
   dateOfBirth: date("date_of_birth"),
+  gender: text("gender"),
+  fatherOrSpouseName: text("father_or_spouse_name"),
+  address: text("address"),
+  emergencyContactName: text("emergency_contact_name"),
+  emergencyContactPhone: text("emergency_contact_phone"),
   pan: text("pan"),
   uan: text("uan"),
   esiNumber: text("esi_number"),
+  bankName: text("bank_name"),
   bankAccount: text("bank_account"),
   bankIfsc: text("bank_ifsc"),
   // Monthly salary structure in whole rupees (only used when on payroll).
@@ -77,6 +85,10 @@ export const payrollRuns = pgTable(
     finalizedAt: timestamp("finalized_at", { withTimezone: true }),
     /** Newline-separated notes from the last calculation, shown to HR. */
     warnings: text("warnings"),
+    // TDS deposit (challan) for this month's salary, entered by HR; used in the 24Q sheet.
+    tdsBsrCode: text("tds_bsr_code"),
+    tdsChallanSerial: text("tds_challan_serial"),
+    tdsDepositDate: date("tds_deposit_date"),
   },
   (t) => [uniqueIndex("payroll_runs_period").on(t.year, t.month)],
 );
@@ -102,6 +114,12 @@ export const payslips = pgTable(
     basic: integer("basic").notNull(),
     hra: integer("hra").notNull(),
     special: integer("special").notNull(),
+    // One-off amounts HR enters for this month.
+    incentive: integer("incentive").notNull().default(0),
+    reimbursement: integer("reimbursement").notNull().default(0),
+    recovery: integer("recovery").notNull().default(0),
+    extrasNote: text("extras_note"),
+    taxRegime: taxRegimeEnum("tax_regime").notNull().default("new"),
     gross: integer("gross").notNull(),
     pfWage: integer("pf_wage").notNull(),
     epsWage: integer("eps_wage").notNull().default(0),
@@ -147,10 +165,31 @@ export const statutorySettings = pgTable("statutory_settings", {
   weeklyOff: integer("weekly_off").array().notNull().default(sql`'{0}'::integer[]`),
   verifiedBy: text("verified_by"),
   verifiedOn: date("verified_on"),
+  // Employer details printed on Form 16 and the 24Q sheet.
+  employerName: text("employer_name"),
+  employerAddress: text("employer_address"),
+  employerTan: text("employer_tan"),
+  employerPan: text("employer_pan"),
+  responsiblePerson: text("responsible_person"),
+  responsibleDesignation: text("responsible_designation"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-/** New-regime income-tax rules per financial year, entered by HR. */
+export type OldRegimeSettings = {
+  standardDeduction: number;
+  rebateIncomeLimit: number;
+  rebateMax: number;
+  slabs: { upTo: number | null; ratePct: number }[];
+  cap80c: number;
+  cap80d: number;
+  capHomeLoanInterest: number;
+  cap80ccd1b: number;
+  /** HRA exemption: share of Basic counted for metro and other cities. */
+  hraMetroPct: number;
+  hraOtherPct: number;
+};
+
+/** Income-tax rules per financial year, entered by HR. */
 export const taxYears = pgTable("tax_years", {
   fyStart: integer("fy_start").primaryKey(),
   standardDeduction: integer("standard_deduction").notNull(),
@@ -160,6 +199,8 @@ export const taxYears = pgTable("tax_years", {
   surchargeThreshold: integer("surcharge_threshold").notNull(),
   /** [{ upTo: number | null, ratePct: number }], ascending. */
   slabs: jsonb("slabs").$type<{ upTo: number | null; ratePct: number }[]>().notNull(),
+  /** Old-regime rules for staff who opt for it; null until HR fills them in. */
+  oldRegime: jsonb("old_regime").$type<OldRegimeSettings>(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -201,11 +242,54 @@ export const attendance = pgTable(
     employeeId: integer("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
     date: date("date").notNull(),
     status: attendanceStatusEnum("status").notNull(),
+    /** Set when the employee checks in or out themselves. */
+    checkInAt: timestamp("check_in_at", { withTimezone: true }),
+    checkOutAt: timestamp("check_out_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("attendance_employee_date").on(t.employeeId, t.date)],
 );
 
+/** Investments and rent an employee declares for a financial year. */
+export const taxDeclarations = pgTable(
+  "tax_declarations",
+  {
+    id: serial("id").primaryKey(),
+    employeeId: integer("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
+    fyStart: integer("fy_start").notNull(),
+    regime: taxRegimeEnum("regime").notNull().default("new"),
+    rentMonthly: integer("rent_monthly").notNull().default(0),
+    metroCity: boolean("metro_city").notNull().default(false),
+    landlordPan: text("landlord_pan"),
+    sec80c: integer("sec_80c").notNull().default(0),
+    sec80d: integer("sec_80d").notNull().default(0),
+    homeLoanInterest: integer("home_loan_interest").notNull().default(0),
+    nps80ccd1b: integer("nps_80ccd1b").notNull().default(0),
+    employeeNote: text("employee_note"),
+    status: declarationStatusEnum("status").notNull().default("submitted"),
+    hrNote: text("hr_note"),
+    decidedBy: integer("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("tax_declarations_employee_fy").on(t.employeeId, t.fyStart)],
+);
+
+/** Who changed what, for every change made through the app. */
+export const auditLog = pgTable("audit_log", {
+  id: serial("id").primaryKey(),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+  actor: text("actor").notNull(),
+  action: text("action").notNull(),
+  entity: text("entity").notNull(),
+  entityId: text("entity_id"),
+  summary: text("summary").notNull(),
+  details: jsonb("details").$type<Record<string, unknown>>(),
+});
+
+export type TaxDeclaration = typeof taxDeclarations.$inferSelect;
+export type AuditEntry = typeof auditLog.$inferSelect;
 export type Employee = typeof employees.$inferSelect;
 export type NewEmployee = typeof employees.$inferInsert;
 export type Payslip = typeof payslips.$inferSelect;

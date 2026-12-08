@@ -2,80 +2,248 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
+import type { Employee } from "@/db/schema";
 import { Flash } from "@/components/flash";
-import { EmployeeForm } from "@/components/employee-form";
+import { BankFields, JobFields, PersonalFields, SalarySection } from "@/components/employee-form";
+import { SubmitButton } from "@/components/submit-button";
+import { AlertIcon, CheckIcon, ChevronLeft } from "@/components/icons";
 import { requireAdmin } from "@/lib/auth";
-import { periodLabel, rupees } from "@/lib/format";
-import { setPortalAccess, updateEmployee } from "../actions";
+import { getStatutorySettings } from "@/lib/settings";
+import { missingDetails, type MissingItem } from "@/lib/profile";
+import type { Section } from "@/lib/employee-schema";
+import { categoryLabel, periodLabel, rupees } from "@/lib/format";
+import { setPortalAccess, updateEmployeeSection } from "../actions";
 
-export default async function EditEmployee({ params, searchParams }: PageProps<"/employees/[id]">) {
+const TABS = [
+  ["overview", "Overview"], ["salary", "Salary"], ["bank", "Bank and IDs"], ["personal", "Personal"],
+  ["job", "Job"], ["payslips", "Payslips"], ["login", "Login"],
+] as const;
+type Tab = (typeof TABS)[number][0];
+
+const fmtDate = (d: string | null) =>
+  d ? new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : null;
+const mask = (v: string | null) => (v && v.length > 4 ? `•••• ${v.slice(-4)}` : v);
+
+function Row({ label, value, missing }: { label: string; value: React.ReactNode; missing?: boolean }) {
+  return (
+    <div className="flex justify-between gap-4 py-1.5 text-sm">
+      <dt className="text-slate-500">{label}</dt>
+      <dd className={`text-right ${missing ? "font-medium text-amber-700" : "text-slate-900"}`}>
+        {value || (missing ? "Missing" : <span className="text-slate-400">Not set</span>)}
+      </dd>
+    </div>
+  );
+}
+
+function SummaryCard({ id, title, tab, items, missing }: {
+  id: number; title: string; tab: Section; items: [string, React.ReactNode, string?][]; missing: MissingItem[];
+}) {
+  const gaps = new Set(missing.filter((m) => m.section === tab).map((m) => m.label));
+  return (
+    <section className="card p-5">
+      <div className="mb-2 flex items-center justify-between">
+        <h2 className="font-semibold">{title}</h2>
+        <Link href={`/employees/${id}?tab=${tab}`} className="text-sm font-medium text-brand-700 hover:underline">
+          {gaps.size ? `Add ${gaps.size} missing` : "Edit"}
+        </Link>
+      </div>
+      <dl className="divide-y divide-slate-100">
+        {items.map(([label, value, key]) => <Row key={label} label={label} value={value} missing={gaps.has(key ?? label)} />)}
+      </dl>
+    </section>
+  );
+}
+
+function SectionForm({ e, section, children, note }: { e: Employee; section: Section; children: React.ReactNode; note?: string }) {
+  return (
+    <form action={updateEmployeeSection.bind(null, e.id, section)} className="card space-y-5 p-5">
+      {note && <p className="text-sm text-slate-500">{note}</p>}
+      {children}
+      <div className="flex gap-3 border-t border-slate-100 pt-4">
+        <SubmitButton pendingText="Saving…">Save</SubmitButton>
+        <Link href={`/employees/${e.id}`} className="btn-secondary">Cancel</Link>
+      </div>
+    </form>
+  );
+}
+
+export default async function EmployeeProfile({ params, searchParams }: PageProps<"/employees/[id]">) {
   await requireAdmin();
   const id = Number((await params).id);
   if (!Number.isInteger(id)) notFound();
-  const { error, ok } = await searchParams;
-  const employee = await db.query.employees.findFirst({ where: eq(schema.employees.id, id) });
-  if (!employee) notFound();
-  const login = await db.query.users.findFirst({ where: eq(schema.users.employeeId, id) });
-  const slips = await db
-    .select({ id: schema.payslips.id, net: schema.payslips.net, year: schema.payrollRuns.year, month: schema.payrollRuns.month, status: schema.payrollRuns.status })
+  const sp = await searchParams;
+  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  const tab: Tab = (TABS.find(([k]) => k === one(sp.tab))?.[0]) ?? "overview";
+  const error = one(sp.error), ok = one(sp.ok);
+
+  const e = await db.query.employees.findFirst({ where: eq(schema.employees.id, id) });
+  if (!e) notFound();
+  const [login, settings] = await Promise.all([
+    db.query.users.findFirst({ where: eq(schema.users.employeeId, id) }),
+    getStatutorySettings(),
+  ]);
+  const missing = missingDetails(e, settings.esiWageLimit ?? undefined);
+  const gross = e.basic + e.hra + e.special;
+  const onPayroll = e.payrollStatus === "on_payroll";
+  const initials = e.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+
+  const slips = tab === "payslips" ? await db
+    .select({ id: schema.payslips.id, net: schema.payslips.net, gross: schema.payslips.gross, year: schema.payrollRuns.year, month: schema.payrollRuns.month, status: schema.payrollRuns.status })
     .from(schema.payslips)
     .innerJoin(schema.payrollRuns, eq(schema.payslips.runId, schema.payrollRuns.id))
     .where(eq(schema.payslips.employeeId, id))
-    .orderBy(desc(schema.payrollRuns.year), desc(schema.payrollRuns.month));
+    .orderBy(desc(schema.payrollRuns.year), desc(schema.payrollRuns.month)) : [];
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <Link href="/employees" className="text-sm text-slate-500 hover:underline">← Employees</Link>
-          <h1 className="text-2xl font-semibold">{employee.name}</h1>
-          <p className="text-sm text-slate-500">{employee.empCode}</p>
-        </div>
-      </div>
-      <Flash error={error} ok={ok} />
-      <EmployeeForm employee={employee} action={updateEmployee.bind(null, id)} submitLabel="Save changes" />
+      <Link href="/employees" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700">
+        <ChevronLeft className="h-4 w-4" /> Employees
+      </Link>
 
-      <section className="card space-y-4 p-5">
-        <div>
-          <h2 className="font-semibold">Self-service login</h2>
+      <section className="card flex flex-wrap items-center gap-5 p-5">
+        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-brand-100 text-lg font-semibold text-brand-800">{initials}</span>
+        <div className="min-w-0 grow">
+          <h1 className="text-2xl font-semibold tracking-tight">{e.name}</h1>
           <p className="text-sm text-slate-500">
-            {login ? `Can sign in as ${login.email}. Set a new password below to reset it.` : "No login yet. Create one so this person can see their own payslips."}
+            {[e.empCode, e.designation, categoryLabel(e.category)].filter(Boolean).join(" · ")}
           </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <span className={`badge ${onPayroll ? "bg-brand-50 text-brand-700" : "bg-slate-100 text-slate-600"}`}>
+              {onPayroll ? "On payroll" : "Not on payroll"}
+            </span>
+            {e.status === "exited" && <span className="badge bg-slate-100 text-slate-600">Has left</span>}
+            {missing.length === 0
+              ? <span className="badge bg-brand-50 text-brand-700"><CheckIcon className="mr-1 h-3.5 w-3.5" />Profile complete</span>
+              : <span className="badge bg-amber-50 text-amber-800"><AlertIcon className="mr-1 h-3.5 w-3.5" />{missing.length} detail{missing.length === 1 ? "" : "s"} missing</span>}
+          </div>
         </div>
-        <form action={setPortalAccess.bind(null, id)} className="grid gap-3 sm:grid-cols-3 sm:items-end">
-          <div>
-            <label className="label" htmlFor="loginEmail">Login email</label>
-            <input className="input" id="loginEmail" name="loginEmail" type="email" required
-              defaultValue={login?.email ?? employee.email ?? ""} />
+        {onPayroll && (
+          <div className="text-right">
+            <div className="text-xs text-slate-500">Monthly gross</div>
+            <div className="text-xl font-semibold">{gross ? rupees(gross) : <span className="text-amber-700">Not set</span>}</div>
           </div>
-          <div>
-            <label className="label" htmlFor="loginPassword">Password (8+ characters)</label>
-            <input className="input" id="loginPassword" name="loginPassword" type="password" minLength={8} required />
-          </div>
-          <button className="btn-secondary" type="submit">{login ? "Update login" : "Create login"}</button>
-        </form>
-      </section>
-
-      <section className="card p-5">
-        <h2 className="mb-3 font-semibold">Payslips</h2>
-        {slips.length === 0 ? (
-          <p className="text-sm text-slate-500">No payslips yet.</p>
-        ) : (
-          <table className="table">
-            <thead><tr><th>Period</th><th>Net pay</th><th>Run</th><th></th></tr></thead>
-            <tbody>
-              {slips.map((s) => (
-                <tr key={s.id}>
-                  <td>{periodLabel(s.year, s.month)}</td>
-                  <td>{rupees(s.net)}</td>
-                  <td>{s.status === "finalized" ? "Finalized" : "Draft"}</td>
-                  <td className="text-right"><a className="text-brand-700 hover:underline" href={`/payslips/${s.id}/pdf`}>PDF</a></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         )}
       </section>
+
+      <nav className="-mb-2 flex gap-1 overflow-x-auto border-b border-slate-200" aria-label="Profile sections">
+        {TABS.map(([k, label]) => {
+          const n = missing.filter((m) => m.section === k).length;
+          return (
+            <Link key={k} href={k === "overview" ? `/employees/${id}` : `/employees/${id}?tab=${k}`}
+              className={`-mb-px flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium ${
+                tab === k ? "border-brand-600 text-brand-700" : "border-transparent text-slate-500 hover:text-slate-800"}`}>
+              {label}
+              {n > 0 && <span className="rounded-full bg-amber-100 px-1.5 text-xs text-amber-800">{n}</span>}
+            </Link>
+          );
+        })}
+      </nav>
+      <Flash error={error} ok={ok} />
+
+      {tab === "overview" && (
+        <>
+          {missing.length > 0 && (
+            <section className="rounded-xl border border-amber-200 bg-amber-50 p-5">
+              <h2 className="font-semibold text-amber-900">Still to fill in</h2>
+              <ul className="mt-2 grid gap-1 text-sm sm:grid-cols-2">
+                {missing.map((m) => (
+                  <li key={m.label}>
+                    <Link href={`/employees/${id}?tab=${m.section}`} className="text-amber-900 hover:underline">
+                      <strong>{m.label}</strong> <span className="text-amber-800">({m.why})</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          <div className="grid gap-4 lg:grid-cols-2">
+            {onPayroll && (
+              <SummaryCard id={id} title="Salary" tab="salary" missing={missing} items={[
+                ["Monthly gross", gross ? rupees(gross) : null, "Monthly salary"],
+                ["Basic", gross ? rupees(e.basic) : null], ["HRA", gross ? rupees(e.hra) : null],
+                ["Special allowance", gross ? rupees(e.special) : null],
+                ["Deductions", [e.pfApplicable && "PF", e.esiMode !== "no" && (e.esiMode === "yes" ? "ESI" : "ESI if eligible"), e.ptApplicable && "PT", e.tdsApplicable && "TDS"].filter(Boolean).join(", ")],
+              ]} />
+            )}
+            <SummaryCard id={id} title="Bank and ID numbers" tab="bank" missing={missing} items={[
+              ["Bank", e.bankName], ["Account number", mask(e.bankAccount), "Bank account number"], ["IFSC", e.bankIfsc, "Bank IFSC"],
+              ["PAN", e.pan], ["PF number (UAN)", e.uan], ["ESI number", e.esiNumber],
+            ]} />
+            <SummaryCard id={id} title="Personal and contact" tab="personal" missing={missing} items={[
+              ["Mobile", e.phone, "Mobile number"], ["Email", e.email], ["Date of birth", fmtDate(e.dateOfBirth)],
+              ["Gender", e.gender ? e.gender[0].toUpperCase() + e.gender.slice(1) : null],
+              ["Father's or spouse's name", e.fatherOrSpouseName], ["Address", e.address],
+              ["Emergency contact", [e.emergencyContactName, e.emergencyContactPhone].filter(Boolean).join(", ")],
+            ]} />
+            <SummaryCard id={id} title="Job" tab="job" missing={missing} items={[
+              ["Employee code", e.empCode], ["Designation", e.designation], ["Department", e.department],
+              ["Category", categoryLabel(e.category)], ["Joined", fmtDate(e.dateOfJoining), "Date of joining"],
+              ...(e.dateOfExit ? [["Last working day", fmtDate(e.dateOfExit)] as [string, string | null]] : []),
+            ]} />
+          </div>
+        </>
+      )}
+
+      {tab === "salary" && (
+        <SectionForm e={e} section="salary" note={onPayroll
+          ? "Type the monthly gross salary; it is split into Basic, HRA and Special automatically. Changes apply from the next payroll you calculate."
+          : "This person is not on payroll, so salary is not used. Change that on the Job tab if they should get payslips."}>
+          <SalarySection e={e} />
+        </SectionForm>
+      )}
+      {tab === "bank" && (
+        <SectionForm e={e} section="bank" note="Used for the bank transfer sheet and the PF and ESI files. Leave blank what you don't have yet.">
+          <BankFields e={e} />
+        </SectionForm>
+      )}
+      {tab === "personal" && <SectionForm e={e} section="personal"><PersonalFields e={e} /></SectionForm>}
+      {tab === "job" && <SectionForm e={e} section="job"><JobFields e={e} /></SectionForm>}
+
+      {tab === "payslips" && (
+        <section className="card overflow-x-auto">
+          {slips.length === 0 ? (
+            <p className="p-8 text-center text-sm text-slate-500">No payslips yet.</p>
+          ) : (
+            <table className="table">
+              <thead><tr><th>Month</th><th className="text-right">Gross</th><th className="text-right">Take-home</th><th>Status</th><th></th></tr></thead>
+              <tbody>
+                {slips.map((s) => (
+                  <tr key={s.id}>
+                    <td>{periodLabel(s.year, s.month)}</td>
+                    <td className="text-right">{rupees(s.gross)}</td>
+                    <td className="text-right font-medium">{rupees(s.net)}</td>
+                    <td>{s.status === "finalized" ? "Finalized" : "Draft"}</td>
+                    <td className="text-right"><a className="text-brand-700 hover:underline" href={`/payslips/${s.id}/pdf`} target="_blank">View payslip</a></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
+
+      {tab === "login" && (
+        <section className="card space-y-4 p-5">
+          <div>
+            <h2 className="font-semibold">Employee login</h2>
+            <p className="text-sm text-slate-500">
+              {login ? `Can sign in as ${login.email} to see their payslips and apply for leave. Set a new password below to reset it.`
+                : "No login yet. Create one so this person can see their own payslips and apply for leave."}
+            </p>
+          </div>
+          <form action={setPortalAccess.bind(null, id)} className="grid gap-3 sm:grid-cols-3 sm:items-end">
+            <div>
+              <label className="label" htmlFor="loginEmail">Login email</label>
+              <input className="input" id="loginEmail" name="loginEmail" type="email" required defaultValue={login?.email ?? e.email ?? ""} />
+            </div>
+            <div>
+              <label className="label" htmlFor="loginPassword">Password (8+ characters)</label>
+              <input className="input" id="loginPassword" name="loginPassword" type="password" minLength={8} required />
+            </div>
+            <SubmitButton className="btn-secondary" pendingText="Saving…">{login ? "Update login" : "Create login"}</SubmitButton>
+          </form>
+        </section>
+      )}
     </div>
   );
 }

@@ -4,6 +4,7 @@ const TABS = [
   { href: "/settings", label: "Statutory rates" },
   { href: "/settings/holidays", label: "Holidays and weekly off" },
   { href: "/settings/leave-types", label: "Leave types" },
+  { href: "/settings/activity", label: "Activity log" },
 ];
 
 export function SettingsNav({ active }: { active: string }) {

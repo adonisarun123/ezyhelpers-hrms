@@ -1,52 +1,16 @@
 "use server";
+import { audit, changes } from "@/lib/audit";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { z } from "zod";
+import { EmployeeSchema, SECTIONS, type Section } from "@/lib/employee-schema";
 import { db, schema } from "@/db";
 import { hashPassword, requireAdmin } from "@/lib/auth";
 
-const opt = z
-  .string()
-  .trim()
-  .transform((v) => (v === "" ? null : v))
-  .nullable();
-const money = z.coerce.number().int().min(0).max(10_000_000);
-
-const EmployeeSchema = z.object({
-  empCode: z.string().trim().min(1, "Employee code is required"),
-  name: z.string().trim().min(1, "Name is required"),
-  email: opt,
-  phone: opt,
-  category: z.enum(["office_staff", "field_helper"]),
-  payrollStatus: z.enum(["on_payroll", "off_payroll"]),
-  status: z.enum(["active", "exited"]),
-  designation: opt,
-  department: opt,
-  dateOfJoining: opt,
-  dateOfExit: opt,
-  dateOfBirth: opt,
-  pan: opt.refine((v) => v === null || /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(v), "PAN should look like ABCDE1234F"),
-  uan: opt.refine((v) => v === null || /^\d{12}$/.test(v), "UAN should be 12 digits"),
-  esiNumber: opt,
-  bankAccount: opt,
-  bankIfsc: opt.refine((v) => v === null || /^[A-Z]{4}0[A-Z0-9]{6}$/.test(v), "IFSC should look like HDFC0001234"),
-  basic: money,
-  hra: money,
-  special: money,
-  pfApplicable: z.boolean(),
-  esiMode: z.enum(["auto", "yes", "no"]),
-  ptApplicable: z.boolean(),
-  tdsApplicable: z.boolean(),
-  openingFy: z.coerce.number().int().min(2020).max(2100).nullable(),
-  openingGross: money,
-  openingTds: money,
-});
-
-function parse(fd: FormData) {
+function raw(fd: FormData): Record<string, unknown> {
   const get = (k: string) => String(fd.get(k) ?? "");
   const upper = (k: string) => get(k).toUpperCase();
-  return EmployeeSchema.safeParse({
+  return {
     empCode: get("empCode"),
     name: get("name"),
     email: get("email"),
@@ -59,10 +23,16 @@ function parse(fd: FormData) {
     dateOfJoining: get("dateOfJoining"),
     dateOfExit: get("dateOfExit"),
     dateOfBirth: get("dateOfBirth"),
+    gender: get("gender") || null,
+    fatherOrSpouseName: get("fatherOrSpouseName"),
+    address: get("address"),
+    emergencyContactName: get("emergencyContactName"),
+    emergencyContactPhone: get("emergencyContactPhone"),
     pan: upper("pan"),
     uan: get("uan"),
     esiNumber: get("esiNumber"),
-    bankAccount: get("bankAccount"),
+    bankName: get("bankName"),
+    bankAccount: get("bankAccount").replace(/\s/g, ""),
     bankIfsc: upper("bankIfsc"),
     basic: get("basic") || 0,
     hra: get("hra") || 0,
@@ -74,11 +44,15 @@ function parse(fd: FormData) {
     openingFy: get("openingFy") ? get("openingFy") : null,
     openingGross: get("openingGross") || 0,
     openingTds: get("openingTds") || 0,
-  });
+  };
+}
+
+function parse(fd: FormData) {
+  return EmployeeSchema.safeParse(raw(fd));
 }
 
 function fail(path: string, msg: string): never {
-  redirect(`${path}?error=${encodeURIComponent(msg)}`);
+  redirect(`${path}${path.includes("?") ? "&" : "?"}error=${encodeURIComponent(msg)}`);
 }
 
 function uniqueViolation(e: unknown) {
@@ -94,6 +68,7 @@ export async function createEmployee(fd: FormData) {
   try {
     const [row] = await db.insert(schema.employees).values(r.data).returning({ id: schema.employees.id });
     id = row.id;
+    await audit("create", "employee", r.data.empCode, `Added employee ${r.data.name} (${r.data.empCode})`);
   } catch (e) {
     if (uniqueViolation(e)) fail("/employees/new", "That employee code is already used.");
     throw e;
@@ -107,6 +82,7 @@ export async function updateEmployee(id: number, fd: FormData) {
   const path = `/employees/${id}`;
   const r = parse(fd);
   if (!r.success) fail(path, r.error.issues[0].message);
+  const prev = await db.query.employees.findFirst({ where: eq(schema.employees.id, id) });
   try {
     await db
       .update(schema.employees)
@@ -116,6 +92,7 @@ export async function updateEmployee(id: number, fd: FormData) {
     if (uniqueViolation(e)) fail(path, "That employee code is already used.");
     throw e;
   }
+  if (prev) await audit("update", "employee", prev.empCode, `Edited ${prev.name}`, changes(prev, r.data, ["bankAccount", "pan", "uan", "esiNumber"]));
   revalidatePath("/employees");
   redirect(`${path}?ok=Saved`);
 }
@@ -139,5 +116,33 @@ export async function setPortalAccess(id: number, fd: FormData) {
     if (uniqueViolation(e)) fail(path, "That login email is already used by another account.");
     throw e;
   }
+  await audit(existing ? "update" : "create", "user", email, `${existing ? "Reset" : "Created"} employee login ${email}`);
   redirect(`${path}?ok=Portal+access+saved`);
+}
+
+const SECTION_SAVED: Record<Section, string> = {
+  job: "Job details saved", personal: "Personal details saved", salary: "Salary saved", bank: "Bank and ID numbers saved",
+};
+
+/** Saves one tab of the employee profile; other fields stay as they are. */
+export async function updateEmployeeSection(id: number, section: Section, fd: FormData) {
+  await requireAdmin();
+  const path = `/employees/${id}?tab=${section}`;
+  const current = await db.query.employees.findFirst({ where: eq(schema.employees.id, id) });
+  if (!current) fail("/employees", "Employee not found.");
+  const incoming = raw(fd);
+  const merged: Record<string, unknown> = { ...current };
+  for (const k of SECTIONS[section]) merged[k] = incoming[k];
+  const r = EmployeeSchema.safeParse(merged);
+  if (!r.success) fail(path, r.error.issues[0].message);
+  try {
+    await db.update(schema.employees).set({ ...r.data, updatedAt: new Date() }).where(eq(schema.employees.id, id));
+    const diff = changes(current, r.data, ["bankAccount", "pan", "uan", "esiNumber"]);
+    if (Object.keys(diff).length) await audit("update", "employee", current.empCode, `Edited ${current.name}: ${section}`, diff);
+  } catch (e) {
+    if (uniqueViolation(e)) fail(path, "That employee code is already used.");
+    throw e;
+  }
+  revalidatePath("/employees");
+  redirect(`${path}&ok=${encodeURIComponent(SECTION_SAVED[section])}`);
 }
