@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { BrandLogo, BrandMark, BrandWordmark } from "@/components/brand";
 import { SubmitButton } from "@/components/submit-button";
 import { getSession } from "@/lib/auth";
 import { loginAction } from "./actions";
@@ -10,8 +11,8 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
     <main className="grid min-h-screen lg:grid-cols-2">
       <div className="relative hidden flex-col justify-between overflow-hidden bg-brand-800 p-12 text-white lg:flex">
         <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-xl font-bold text-brand-700">E</span>
-          <span className="text-lg font-semibold">EzyHelpers</span>
+          <BrandMark size={44} />
+          <BrandWordmark className="text-xl" />
         </div>
         <div>
           <h2 className="text-3xl leading-tight font-semibold">People, attendance and payroll<br />in one place.</h2>
@@ -20,15 +21,14 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           </p>
         </div>
         <p className="text-sm text-brand-200">EzyHelpers HRMS</p>
-        <div className="pointer-events-none absolute -right-24 -bottom-24 h-96 w-96 rounded-full bg-brand-600/40 blur-3xl" />
+        <div className="pointer-events-none absolute -right-24 -bottom-24 h-96 w-96 rounded-full bg-brand-300/25 blur-3xl" />
       </div>
-      <div className="flex items-center justify-center px-6 py-12">
+      <div className="flex items-center justify-center bg-white px-6 py-12">
         <div className="w-full max-w-sm">
-          <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-700 text-xl font-bold text-white">E</span>
-            <span className="text-lg font-semibold text-brand-800">EzyHelpers HRMS</span>
+          <div className="mb-8 flex justify-center">
+            <BrandLogo width={160} />
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight">Welcome back</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-brand-900">Welcome back</h1>
           <p className="mt-1 mb-6 text-sm text-slate-500">Sign in with the email HR gave you.</p>
           {error && (
             <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">

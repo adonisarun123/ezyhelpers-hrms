@@ -5,6 +5,7 @@ import { useState } from "react";
 import {
   BriefcaseIcon, CalendarIcon, CogIcon, DocIcon, HomeIcon, LogoutIcon, MenuIcon, PlaneIcon, UserIcon, UsersIcon, WalletIcon, XIcon,
 } from "./icons";
+import { BrandMark, BrandWordmark } from "./brand";
 
 const ICONS = { home: HomeIcon, users: UsersIcon, calendar: CalendarIcon, plane: PlaneIcon, wallet: WalletIcon, cog: CogIcon, doc: DocIcon, briefcase: BriefcaseIcon };
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: number; heading?: boolean };
@@ -25,13 +26,13 @@ export function Sidebar({ items, email, role, logout }: {
     <nav className="flex flex-1 flex-col gap-1 px-3">
       {items.map((it) => {
         if (it.heading) {
-          return <div key={`h-${it.label}`} className="mt-4 px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-brand-200">{it.label}</div>;
+          return <div key={`h-${it.label}`} className="mt-4 px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-brand-300">{it.label}</div>;
         }
         const Icon = ICONS[it.icon];
         const active = isActive(pathname, it.href);
         return (
           <Link key={it.href} href={it.href} onClick={() => setOpen(false)}
-            className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${active ? "bg-white/15 text-white" : "text-brand-100 hover:bg-white/10 hover:text-white"}`}>
+            className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${active ? "bg-white/15 text-white shadow-[inset_3px_0_0_var(--color-brand-300)]" : "text-brand-100 hover:bg-white/10 hover:text-white"}`}>
             <Icon className="h-5 w-5 shrink-0" />
             <span className="flex-1">{it.label}</span>
             {it.badge ? <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-semibold text-amber-950">{it.badge}</span> : null}
@@ -61,9 +62,9 @@ export function Sidebar({ items, email, role, logout }: {
 
   const brand = (
     <div className="flex items-center gap-2 px-6 py-5">
-      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-lg font-bold text-brand-700">E</span>
+      <BrandMark size={40} />
       <div>
-        <div className="font-semibold leading-tight text-white">EzyHelpers</div>
+        <BrandWordmark className="block text-lg leading-tight" />
         <div className="text-xs text-brand-100">HRMS</div>
       </div>
     </div>
@@ -79,8 +80,8 @@ export function Sidebar({ items, email, role, logout }: {
 
       <header className="sticky top-0 z-30 flex items-center justify-between bg-brand-800 px-4 py-3 lg:hidden">
         <div className="flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white font-bold text-brand-700">E</span>
-          <span className="font-semibold text-white">EzyHelpers HRMS</span>
+          <BrandMark size={32} />
+          <span><BrandWordmark /> <span className="text-sm text-brand-100">HRMS</span></span>
         </div>
         <button type="button" aria-label="Open menu" onClick={() => setOpen(true)} className="rounded-md p-2 text-white hover:bg-white/10">
           <MenuIcon />

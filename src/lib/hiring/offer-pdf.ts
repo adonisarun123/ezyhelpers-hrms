@@ -1,5 +1,6 @@
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import { rupeesInWords } from "../words";
+import { BRAND_LOGO_PNG_BASE64 } from "../brand-logo";
 
 const COMPANY = process.env.COMPANY_NAME ?? "EzyHelpers";
 const ADDRESS = process.env.COMPANY_ADDRESS ?? "Bengaluru, Karnataka";
@@ -20,11 +21,14 @@ export async function renderOfferPdf(o: {
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const ink = rgb(0.12, 0.14, 0.18);
   const muted = rgb(0.42, 0.45, 0.5);
-  const brand = rgb(0.05, 0.45, 0.42);
+  const brand = rgb(0.016, 0.227, 0.561); // logo navy #043a8f
+  const logo = await doc.embedPng(Buffer.from(BRAND_LOGO_PNG_BASE64, "base64"));
+  const logoH = 60, logoW = (logoH * logo.width) / logo.height;
+  page.drawImage(logo, { x: 56, y: 842 - 40 - logoH, width: logoW, height: logoH });
   const L = 56, W = 595 - 112;
   // Standard fonts only cover Latin-1; swap the rupee sign.
   const clean = (s: string) => s.replace(/₹/g, "Rs. ").replace(/[^\x20-\xFF\n]/g, "");
-  let y = 780;
+  let y = 842 - 40 - logoH - 22;
   const write = (s: string, o2: { size?: number; b?: boolean; color?: typeof ink; gap?: number } = {}) => {
     const f = o2.b ? bold : font;
     const size = o2.size ?? 11;

@@ -3,19 +3,22 @@
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-  --color-brand-50: #effaf8;
-  --color-brand-100: #cdeee7;
-  --color-brand-200: #9bdccf;
-  --color-brand-500: #14a092;
-  --color-brand-600: #0d7f74;
-  --color-brand-700: #0a665e;
-  --color-brand-800: #0b4f49;
-  --color-brand-900: #0a3e3a;
+  /* EzyHelpers logo palette: navy wordmark/swoosh (700-900) and sky-blue house (300). */
+  --color-brand-50: #eef7fd;
+  --color-brand-100: #d8effb;
+  --color-brand-200: #b3e1f8;
+  --color-brand-300: #75cef4;
+  --color-brand-400: #3eb3de;
+  --color-brand-500: #1784c7;
+  --color-brand-600: #0b5bb0;
+  --color-brand-700: #043a8f;
+  --color-brand-800: #03307a;
+  --color-brand-900: #02245c;
 }
 
 body {
-  background: #f5f7f8;
-  color: #1f2430;
+  background: #f7fafd;
+  color: #1a2233;
 }
 
 .input {
