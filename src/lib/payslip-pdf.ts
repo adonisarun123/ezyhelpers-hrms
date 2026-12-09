@@ -2,6 +2,7 @@ import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import type { Payslip, PayrollRun } from "@/db/schema";
 import { categoryLabel, num, periodLabel } from "./format";
 import { rupeesInWords } from "./words";
+import { BRAND_LOGO_PNG_BASE64 } from "./brand-logo";
 
 const COMPANY = process.env.COMPANY_NAME ?? "EzyHelpers";
 const ADDRESS = process.env.COMPANY_ADDRESS ?? "Bengaluru, Karnataka";
@@ -16,7 +17,9 @@ export async function renderPayslipPdf(p: Payslip, run: PayrollRun) {
   const ink = rgb(0.12, 0.14, 0.18);
   const muted = rgb(0.42, 0.45, 0.5);
   const line = rgb(0.85, 0.87, 0.9);
-  const brand = rgb(0.05, 0.45, 0.42);
+  const brand = rgb(0.016, 0.227, 0.561); // logo navy #043a8f
+  const logo = await doc.embedPng(Buffer.from(BRAND_LOGO_PNG_BASE64, "base64"));
+  const logoH = 52, logoW = (logoH * logo.width) / logo.height;
   const L = 48, R = 547;
 
   const text = (s: string, x: number, y: number, o: { size?: number; b?: boolean; color?: typeof ink } = {}) =>
@@ -30,10 +33,12 @@ export async function renderPayslipPdf(p: Payslip, run: PayrollRun) {
     page.drawLine({ start: { x: L, y }, end: { x: R, y }, thickness: 0.7, color: line });
 
   let y = 790;
-  text(COMPANY, L, y, { size: 18, b: true, color: brand });
+  page.drawImage(logo, { x: L, y: y - 20, width: logoW, height: logoH });
+  const tx = L + logoW + 10;
+  text(COMPANY, tx, y, { size: 18, b: true, color: brand });
   right("PAYSLIP", R, y, { size: 14, b: true });
   y -= 16;
-  text(ADDRESS, L, y, { size: 9, color: muted });
+  text(ADDRESS, tx, y, { size: 9, color: muted });
   right(periodLabel(run.year, run.month), R, y, { size: 10 });
   y -= 18;
   rule(y);
@@ -112,7 +117,7 @@ export async function renderPayslipPdf(p: Payslip, run: PayrollRun) {
   }
 
   y -= 34;
-  page.drawRectangle({ x: L, y: y - 12, width: R - L, height: 40, color: rgb(0.94, 0.98, 0.97) });
+  page.drawRectangle({ x: L, y: y - 12, width: R - L, height: 40, color: rgb(0.933, 0.969, 0.992) }); // brand-50
   text("Net pay", L + 12, y + 8, { size: 11, b: true });
   right(`Rs. ${num(p.net)}`, R - 12, y + 6, { size: 15, b: true });
   text(rupeesInWords(p.net), L + 12, y - 6, { size: 8.5, color: muted });
