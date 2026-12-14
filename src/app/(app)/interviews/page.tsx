@@ -2,15 +2,15 @@ import Link from "next/link";
 import { and, arrayContains, asc, desc, eq, gte, inArray, lt } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Flash } from "@/components/flash";
-import { StarsDisplay } from "@/components/hiring/stars";
+import { FeedbackForm, FeedbackList } from "@/components/hiring/feedback";
+import { TaskList } from "@/components/hiring/tasks";
+import { loadTasks } from "@/lib/hiring/task-queries";
 import { DocIcon } from "@/components/icons";
 import { EmptyState, PageHeader } from "@/components/page-header";
-import { SubmitButton } from "@/components/submit-button";
 import { requirePermission } from "@/lib/auth";
-import { saveFeedback } from "../hiring/actions";
-import { MODE, REC, before, dateIst, one, timeIst } from "../hiring/fmt";
+import { MODE, before, dateIst, one, timeIst } from "../hiring/fmt";
 
-const { interviews, applications, candidates, jobOpenings, candidateFiles } = schema;
+const { interviews, interviewFeedback, applications, candidates, jobOpenings, candidateFiles, hiringTasks } = schema;
 
 /** Interviews this person is on the panel for: what they need to prepare, and a place to give feedback. */
 export default async function MyInterviews({ searchParams }: PageProps<"/interviews">) {
@@ -20,15 +20,19 @@ export default async function MyInterviews({ searchParams }: PageProps<"/intervi
   const cutoff = before(2 * 3600_000);
   const mine = arrayContains(interviews.panelUserIds, [session.userId]);
 
-  const rows = await db.select({ iv: interviews, c: candidates, job: jobOpenings.title })
+  const rows = await db.select({ iv: interviews, c: candidates, job: jobOpenings.title, scorecard: jobOpenings.scorecard })
     .from(interviews)
     .innerJoin(applications, eq(interviews.applicationId, applications.id))
     .innerJoin(candidates, eq(applications.candidateId, candidates.id))
     .innerJoin(jobOpenings, eq(applications.jobId, jobOpenings.id))
     .where(and(mine, past ? lt(interviews.scheduledAt, cutoff) : and(gte(interviews.scheduledAt, cutoff), eq(interviews.status, "scheduled"))))
     .orderBy(past ? desc(interviews.scheduledAt) : asc(interviews.scheduledAt)).limit(100);
-  const pending = await db.select({ id: interviews.id }).from(interviews)
-    .where(and(mine, lt(interviews.scheduledAt, cutoff), eq(interviews.status, "scheduled")));
+  // Past interviews I'm on and haven't written feedback for yet.
+  const pastMine = await db.select({ id: interviews.id }).from(interviews)
+    .where(and(mine, lt(interviews.scheduledAt, cutoff), inArray(interviews.status, ["scheduled", "completed"])));
+  const myFb = await db.select().from(interviewFeedback).where(eq(interviewFeedback.userId, session.userId));
+  const pending = pastMine.filter((p) => !myFb.some((f) => f.interviewId === p.id));
+  const myTasks = await loadTasks({ where: eq(hiringTasks.assigneeUserId, session.userId) });
   const cids = [...new Set(rows.map((r) => r.c.id))];
   const files = cids.length
     ? await db.select({ id: candidateFiles.id, candidateId: candidateFiles.candidateId, fileName: candidateFiles.fileName })
@@ -49,11 +53,18 @@ export default async function MyInterviews({ searchParams }: PageProps<"/intervi
           {pending.length} interview{pending.length === 1 ? " needs" : "s need"} your feedback. <Link href="/interviews?show=past" className="font-medium underline">Give feedback</Link>
         </p>
       )}
+      {myTasks.length > 0 && (
+        <section className="card mb-4 p-5">
+          <h2 className="mb-2 font-semibold">Tasks for me</h2>
+          <TaskList tasks={myTasks} back="/interviews" canManage={false} />
+        </section>
+      )}
       {rows.length === 0 ? (
         <div className="card"><EmptyState title={past ? "No past interviews" : "No interviews coming up"}>When HR adds you to an interview panel, it shows up here.</EmptyState></div>
       ) : (
         <div className="space-y-4">
-          {rows.map(({ iv, c, job }) => {
+          {rows.map(({ iv, c, job, scorecard }) => {
+            const mineFb = myFb.find((f) => f.interviewId === iv.id);
             const cv = files.filter((f) => f.candidateId === c.id);
             const facts = [
               c.currentTitle && c.currentCompany ? `${c.currentTitle} at ${c.currentCompany}` : c.currentTitle || c.currentCompany,
@@ -86,30 +97,14 @@ export default async function MyInterviews({ searchParams }: PageProps<"/intervi
                   </div>
                 </div>
 
-                {(iv.feedback || iv.rating || iv.recommendation) && (
-                  <div className="mt-3 rounded-md bg-slate-50 p-3 text-sm">
-                    <div className="flex items-center gap-2"><StarsDisplay value={iv.rating} />{iv.recommendation && <b>{REC[iv.recommendation]}</b>}</div>
-                    {iv.feedback && <p className="mt-1 whitespace-pre-line text-slate-700">{iv.feedback}</p>}
-                  </div>
-                )}
+                <div className="mt-2 flex flex-wrap gap-x-4 text-sm">
+                  <a className="text-brand-700 hover:underline" href={`/hiring/interviews/${iv.id}/ics`}>Add to my calendar (.ics)</a>
+                </div>
+                {mineFb && <FeedbackList list={[mineFb]} showSummary={false} />}
 
-                <details className="mt-3" open={past && iv.status === "scheduled"}>
-                  <summary className="cursor-pointer text-sm font-medium text-brand-700">{iv.status === "scheduled" ? "Give feedback" : "Edit feedback"}</summary>
-                  <form action={saveFeedback.bind(null, iv.id, c.id)} className="mt-3 grid gap-3 sm:grid-cols-3">
-                    <input type="hidden" name="from" value="my" />
-                    <select name="status" defaultValue={iv.status === "scheduled" ? "completed" : iv.status} className="input" aria-label="Outcome">
-                      <option value="completed">Interview done</option><option value="no_show">Candidate did not come</option>
-                      <option value="cancelled">Cancelled</option><option value="scheduled">Not happened yet</option>
-                    </select>
-                    <select name="rating" defaultValue={iv.rating ?? ""} className="input" aria-label="Rating">
-                      <option value="">Rating</option>{[5, 4, 3, 2, 1].map((r) => <option key={r} value={r}>{"★".repeat(r)} {r}/5</option>)}
-                    </select>
-                    <select name="recommendation" defaultValue={iv.recommendation ?? ""} className="input" aria-label="Recommendation">
-                      <option value="">Hire?</option>{Object.entries(REC).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                    </select>
-                    <textarea name="feedback" defaultValue={iv.feedback ?? ""} className="input min-h-24 sm:col-span-3" placeholder="Strengths, concerns, anything HR should know" />
-                    <div className="sm:col-span-3"><SubmitButton pendingText="Saving…">Save feedback</SubmitButton></div>
-                  </form>
+                <details className="mt-3" open={past && !mineFb}>
+                  <summary className="cursor-pointer text-sm font-medium text-brand-700">{mineFb ? "Edit my feedback" : "Give feedback"}</summary>
+                  <FeedbackForm interviewId={iv.id} candidateId={c.id} status={iv.status} mine={mineFb} scorecard={scorecard} fromMy />
                 </details>
               </article>
             );

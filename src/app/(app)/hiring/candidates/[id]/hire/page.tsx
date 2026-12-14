@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { notFound, redirect } from "next/navigation";
 import { db, schema } from "@/db";
@@ -21,12 +22,26 @@ export default async function Hire({ params, searchParams }: PageProps<"/hiring/
     .where(and(inArray(schema.offers.applicationId, apps.map((a) => a.app.id)), eq(schema.offers.status, "accepted")))
     .orderBy(desc(schema.offers.createdAt)).limit(1) : [];
   const code = await suggestEmpCode();
+  const docs = await db.select({ name: schema.candidateDocuments.name, receivedAt: schema.candidateDocuments.receivedAt })
+    .from(schema.candidateDocuments).where(eq(schema.candidateDocuments.candidateId, id));
+  const missing = docs.filter((d) => !d.receivedAt).map((d) => d.name);
 
   return (
     <div className="max-w-2xl">
       <PageHeader title={`Add ${c.name} as an employee`} back={{ href: `/hiring/candidates/${id}`, label: c.name }}
         subtitle="Check these details. Salary, bank and statutory details are added on the employee page next." />
       <Flash error={sp.error} />
+      {docs.length === 0 ? (
+        <p className="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+          No joining documents tracked yet. <Link href={`/hiring/candidates/${id}#documents`} className="font-medium text-brand-700 underline">Start the checklist</Link> to collect Aadhaar, PAN and bank details first.
+        </p>
+      ) : missing.length > 0 && (
+        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <p className="font-medium">{missing.length} joining document{missing.length === 1 ? " is" : "s are"} still missing:</p>
+          <p className="mt-1">{missing.join(", ")}</p>
+          <p className="mt-1">You can still add them as an employee and collect these later. <Link href={`/hiring/candidates/${id}#documents`} className="font-medium underline">Open the checklist</Link></p>
+        </div>
+      )}
       <form action={convertToEmployee.bind(null, id)} className="card grid gap-4 p-5 sm:grid-cols-2">
         <div><label className="label" htmlFor="empCode">Employee code *</label><input id="empCode" name="empCode" className="input" defaultValue={code} required /></div>
         <div><label className="label" htmlFor="name">Name *</label><input id="name" name="name" className="input" defaultValue={c.name} required /></div>

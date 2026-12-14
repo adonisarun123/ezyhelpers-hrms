@@ -361,6 +361,8 @@ export const jobOpenings = pgTable("job_openings", {
   description: text("description"),
   skills: text("skills").array().notNull().default(sql`'{}'::text[]`),
   hiringManager: text("hiring_manager"),
+  /** What interviewers score (1-5 each) on this job, e.g. Communication, Cooking. */
+  scorecard: text("scorecard").array().notNull().default(sql`'{}'::text[]`),
   status: jobStatusEnum("status").notNull().default("open"),
   /** Show on the public careers page with an apply form. */
   publicApply: boolean("public_apply").notNull().default(false),
@@ -456,8 +458,60 @@ export const interviews = pgTable("interviews", {
   /** strong_yes | yes | no | strong_no */
   recommendation: text("recommendation"),
   feedback: text("feedback"),
+  /** When HR last sent the candidate or panel a reminder (sent by hand until email is set up). */
+  remindedAt: timestamp("reminded_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** One panel member's (or HR's) view of an interview. Several per interview, one per person. */
+export const interviewFeedback = pgTable(
+  "interview_feedback",
+  {
+    id: serial("id").primaryKey(),
+    interviewId: integer("interview_id").notNull().references(() => interviews.id, { onDelete: "cascade" }),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    /** Name shown with the feedback, kept even if the login is later removed. */
+    authorName: text("author_name").notNull(),
+    rating: integer("rating"),
+    /** strong_yes | yes | no | strong_no */
+    recommendation: text("recommendation"),
+    comments: text("comments"),
+    /** Scorecard: criterion -> 1-5. */
+    scores: jsonb("scores").$type<Record<string, number>>().notNull().default(sql`'{}'::jsonb`),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("interview_feedback_interview_user").on(t.interviewId, t.userId)],
+);
+
+/** Hiring to-dos: call back, collect documents, chase feedback. Optional link to a candidate. */
+export const hiringTasks = pgTable("hiring_tasks", {
+  id: serial("id").primaryKey(),
+  title: text("title").notNull(),
+  notes: text("notes"),
+  dueDate: date("due_date"),
+  assigneeUserId: integer("assignee_user_id").references(() => users.id, { onDelete: "set null" }),
+  candidateId: integer("candidate_id").references(() => candidates.id, { onDelete: "cascade" }),
+  createdBy: text("created_by"),
+  doneAt: timestamp("done_at", { withTimezone: true }),
+  doneBy: text("done_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("hiring_tasks_assignee").on(t.assigneeUserId), index("hiring_tasks_candidate").on(t.candidateId)]);
+
+/** Joining documents collected from a selected candidate before they become an employee. */
+export const candidateDocuments = pgTable("candidate_documents", {
+  id: serial("id").primaryKey(),
+  candidateId: integer("candidate_id").notNull().references(() => candidates.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  receivedAt: timestamp("received_at", { withTimezone: true }),
+  receivedBy: text("received_by"),
+  note: text("note"),
+  fileName: text("file_name"),
+  mimeType: text("mime_type"),
+  size: integer("size"),
+  data: bytea("data"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("candidate_documents_candidate").on(t.candidateId)]);
 
 export const offers = pgTable("offers", {
   id: serial("id").primaryKey(),
@@ -489,3 +543,6 @@ export type Application = typeof applications.$inferSelect;
 export type Interview = typeof interviews.$inferSelect;
 export type Offer = typeof offers.$inferSelect;
 export type EmailTemplate = typeof emailTemplates.$inferSelect;
+export type InterviewFeedback = typeof interviewFeedback.$inferSelect;
+export type HiringTask = typeof hiringTasks.$inferSelect;
+export type CandidateDocument = typeof candidateDocuments.$inferSelect;

@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { and, asc, eq, inArray, ne, notInArray, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { audit } from "@/lib/audit";
 import { emailKey, phoneKey } from "./keys";
 import { extractCvText } from "./extract-text";
 import { parseCvText } from "./parse-cv";
@@ -38,8 +39,26 @@ export async function findDuplicates(email: string | null, phone: string | null,
     .orderBy(asc(candidates.id));
 }
 
+/** Adds to the candidate's own history and to the activity log in Settings. */
 export async function logEvent(e: typeof candidateEvents.$inferInsert) {
   await db.insert(candidateEvents).values(e);
+  await auditEvent(e);
+}
+
+/** Mirrors a candidate event into the shared activity log. Never throws (see audit()). */
+async function auditEvent(e: typeof candidateEvents.$inferInsert) {
+  try {
+    const [c] = await db.select({ name: candidates.name }).from(candidates).where(eq(candidates.id, e.candidateId));
+    let what = e.text ?? e.type;
+    if (e.type === "stage" && e.toStageId) {
+      const ids = [e.fromStageId, e.toStageId].filter((x): x is number => typeof x === "number");
+      const names = new Map((await db.select().from(hiringStages).where(inArray(hiringStages.id, ids))).map((x) => [x.id, x.name]));
+      what = `Moved${e.fromStageId ? ` from ${names.get(e.fromStageId) ?? "?"}` : ""} to ${names.get(e.toStageId) ?? "?"}${e.text ? ` (${e.text})` : ""}`;
+    }
+    await audit(e.type, "hiring", e.candidateId, `${c?.name ?? `Candidate #${e.candidateId}`}: ${what}`.slice(0, 500));
+  } catch (err) {
+    console.error("hiring audit failed", err);
+  }
 }
 
 /** Puts a candidate on a job's pipeline (first stage). Does nothing if already there. */
@@ -150,6 +169,8 @@ export async function mergeCandidates(keepId: number, dupId: number, userEmail: 
     await tx.update(applications).set({ candidateId: keepId })
       .where(and(eq(applications.candidateId, dupId), keepJobs.length ? notInArray(applications.jobId, keepJobs) : undefined));
     await tx.update(candidateFiles).set({ candidateId: keepId }).where(eq(candidateFiles.candidateId, dupId));
+    await tx.update(schema.candidateDocuments).set({ candidateId: keepId }).where(eq(schema.candidateDocuments.candidateId, dupId));
+    await tx.update(schema.hiringTasks).set({ candidateId: keepId }).where(eq(schema.hiringTasks.candidateId, dupId));
     // Events of applications that move keep their link; the rest lose it before the duplicate's applications are deleted.
     const movedApps = (await tx.select({ id: applications.id }).from(applications).where(eq(applications.candidateId, keepId))).map((r) => r.id);
     await tx.update(candidateEvents).set({

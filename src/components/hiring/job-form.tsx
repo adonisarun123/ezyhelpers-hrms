@@ -60,6 +60,11 @@ export function JobForm({ job, action, submit }: { job?: JobOpening; action: (fd
           <p className="mt-1 text-xs text-slate-500">Candidates with these skills are highlighted on the board and in search.</p>
         </div>
         <div className="sm:col-span-2">
+          <label className="label" htmlFor="scorecard">Interview scorecard (comma separated)</label>
+          <input id="scorecard" name="scorecard" className="input" defaultValue={job?.scorecard?.join(", ") ?? ""} placeholder="e.g. Communication, Cooking skill, Punctuality, Hygiene" />
+          <p className="mt-1 text-xs text-slate-500">Every interviewer scores each of these from 1 to 5, so feedback is easy to compare. Leave empty for a plain rating.</p>
+        </div>
+        <div className="sm:col-span-2">
           <label className="label" htmlFor="description">Job description</label>
           <textarea id="description" name="description" className="input min-h-48" defaultValue={job?.description ?? ""}
             placeholder={"What the person will do, who they report to, timings, benefits…"} />
