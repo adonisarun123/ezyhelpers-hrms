@@ -5,19 +5,28 @@ import { db, schema } from "@/db";
 import { Flash } from "@/components/flash";
 import { CandidateFields } from "@/components/hiring/candidate-fields";
 import { EmailComposer } from "@/components/hiring/email-composer";
-import { StarsDisplay, StarsInput } from "@/components/hiring/stars";
+import { StarsInput } from "@/components/hiring/stars";
+import { FeedbackForm, FeedbackList } from "@/components/hiring/feedback";
+import { TaskForm, TaskList } from "@/components/hiring/tasks";
+import { requirePermission } from "@/lib/auth";
+import { interviewEvent } from "@/lib/hiring/calendar";
+import { googleCalendarLink } from "@/lib/hiring/ics";
+import { loadTasks } from "@/lib/hiring/task-queries";
 import { AlertIcon, DownloadIcon } from "@/components/icons";
 import { PageHeader } from "@/components/page-header";
 import { SubmitButton } from "@/components/submit-button";
 import { findDuplicates, getSources, getStages } from "@/lib/hiring/service";
 import { panelNames, panelOptions } from "@/lib/hiring/panel";
 import {
-  addCandidateToJob, addNote, deleteCandidate, mergeInto, moveFromForm, rateCandidate, saveFeedback, scheduleInterview,
+  addCandidateToJob, addNote, deleteCandidate, mergeInto, moveFromForm, rateCandidate, scheduleInterview,
   setOfferStatus, updateCandidate, uploadCandidateCv, withdrawApplication, createOffer,
 } from "../../actions";
-import { MODE, REC, dateIst, dateTimeIst, initials, one, timeIst } from "../../fmt";
+import {
+  addDocumentItem, deleteInterview, receiveDocument, removeDocumentItem, rescheduleInterview, startDocumentChecklist, undoDocument,
+} from "../../more-actions";
+import { MODE, dateIst, dateTimeIst, initials, one, timeIst } from "../../fmt";
 
-const { candidates, applications, jobOpenings, interviews, offers, candidateEvents, candidateFiles, emailTemplates } = schema;
+const { candidates, applications, jobOpenings, interviews, interviewFeedback, offers, candidateEvents, candidateFiles, emailTemplates, candidateDocuments, hiringTasks } = schema;
 const COMPANY = process.env.COMPANY_NAME ?? "EzyHelpers";
 
 const OFFER_BADGE: Record<string, string> = {
@@ -26,6 +35,7 @@ const OFFER_BADGE: Record<string, string> = {
 };
 
 export default async function CandidatePage({ params, searchParams }: PageProps<"/hiring/candidates/[id]">) {
+  const session = await requirePermission("hiring");
   const id = Number((await params).id);
   const sp = await searchParams;
   const [c] = await db.select().from(candidates).where(eq(candidates.id, id));
@@ -38,6 +48,13 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
   const appIds = apps.map((a) => a.app.id);
   const ivs = appIds.length ? await db.select().from(interviews).where(inArray(interviews.applicationId, appIds)).orderBy(asc(interviews.scheduledAt)) : [];
   const [panel, names] = await Promise.all([panelOptions(), panelNames(ivs.flatMap((i) => i.panelUserIds))]);
+  const fbs = ivs.length ? await db.select().from(interviewFeedback).where(inArray(interviewFeedback.interviewId, ivs.map((i) => i.id))).orderBy(asc(interviewFeedback.createdAt)) : [];
+  const [openTasks, doneTasks] = await Promise.all([
+    loadTasks({ where: eq(hiringTasks.candidateId, id) }),
+    loadTasks({ where: eq(hiringTasks.candidateId, id), done: true, limit: 10 }),
+  ]);
+  const docs = await db.select({ id: candidateDocuments.id, name: candidateDocuments.name, receivedAt: candidateDocuments.receivedAt, receivedBy: candidateDocuments.receivedBy, note: candidateDocuments.note, fileName: candidateDocuments.fileName })
+    .from(candidateDocuments).where(eq(candidateDocuments.candidateId, id)).orderBy(asc(candidateDocuments.id));
   const offs = appIds.length ? await db.select().from(offers).where(inArray(offers.applicationId, appIds)).orderBy(desc(offers.createdAt)) : [];
   const events = await db.select().from(candidateEvents).where(eq(candidateEvents.candidateId, id)).orderBy(desc(candidateEvents.createdAt));
   const files = await db.select({ id: candidateFiles.id, fileName: candidateFiles.fileName, size: candidateFiles.size, createdAt: candidateFiles.createdAt, mimeType: candidateFiles.mimeType })
@@ -49,6 +66,11 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
   const activeApps = apps.filter((a) => a.app.status === "active");
   const hiredApp = apps.find((a) => a.app.status === "hired");
   const stageName = (sid: number | null) => stages.find((s) => s.id === sid)?.name ?? "";
+  const jobOfApp = (appId: number) => apps.find((a) => a.app.id === appId)?.job;
+  const atOffer = !!hiredApp || offs.some((o) => o.status === "accepted") || activeApps.some((a) => /offer/i.test(stageName(a.app.stageId)));
+  const docsLeft = docs.filter((d) => !d.receivedAt).length;
+  const istDate = (d: Date) => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);
+  const istTime = (d: Date) => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(11, 16);
 
   const ivFocus = ivs.find((i) => i.id === Number(one(sp.interview))) ?? ivs.filter((i) => i.status === "scheduled").at(-1);
   const offerFocus = offs[0];
@@ -170,27 +192,48 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
                       {iv.status === "no_show" ? "No show" : iv.status[0].toUpperCase() + iv.status.slice(1)}
                     </span>
                   </div>
-                  {(iv.feedback || iv.rating || iv.recommendation) && (
-                    <div className="mt-2 rounded-md bg-slate-50 p-2 text-sm">
-                      <div className="flex items-center gap-2"><StarsDisplay value={iv.rating} />{iv.recommendation && <b>{REC[iv.recommendation]}</b>}</div>
-                      {iv.feedback && <p className="mt-1 whitespace-pre-line text-slate-700">{iv.feedback}</p>}
-                    </div>
+                  <FeedbackList list={fbs.filter((f) => f.interviewId === iv.id)} />
+                  {iv.status === "scheduled" && iv.panelUserIds.some((u) => !fbs.some((f) => f.interviewId === iv.id && f.userId === u)) && iv.scheduledAt < new Date() && (
+                    <p className="mt-1 text-xs text-amber-700">Waiting for feedback from {iv.panelUserIds.filter((u) => !fbs.some((f) => f.interviewId === iv.id && f.userId === u)).map((u) => names.get(u) ?? "removed user").join(", ")}</p>
                   )}
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                    <a className="text-brand-700 hover:underline" href={`/hiring/interviews/${iv.id}/ics`}>Calendar invite (.ics)</a>
+                    <a className="text-brand-700 hover:underline" target="_blank" rel="noreferrer" href={googleCalendarLink(interviewEvent(iv, c.name, jobOfApp(iv.applicationId)?.title ?? ""))}>Add to Google Calendar</a>
+                  </div>
                   <details className="mt-2">
-                    <summary className="cursor-pointer text-sm text-brand-700">{iv.status === "scheduled" ? "Record feedback" : "Edit feedback"}</summary>
-                    <form action={saveFeedback.bind(null, iv.id, id)} className="mt-3 grid gap-3 sm:grid-cols-3">
-                      <select name="status" defaultValue={iv.status === "scheduled" ? "completed" : iv.status} className="input" aria-label="Outcome">
-                        <option value="completed">Completed</option><option value="no_show">No show</option>
-                        <option value="cancelled">Cancelled</option><option value="scheduled">Still scheduled</option>
-                      </select>
-                      <select name="rating" defaultValue={iv.rating ?? ""} className="input" aria-label="Rating">
-                        <option value="">Rating</option>{[5, 4, 3, 2, 1].map((r) => <option key={r} value={r}>{"★".repeat(r)} {r}/5</option>)}
-                      </select>
-                      <select name="recommendation" defaultValue={iv.recommendation ?? ""} className="input" aria-label="Recommendation">
-                        <option value="">Recommendation</option>{Object.entries(REC).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                      </select>
-                      <textarea name="feedback" defaultValue={iv.feedback ?? ""} className="input min-h-24 sm:col-span-3" placeholder="Strengths, concerns, salary discussed…" />
-                      <div className="sm:col-span-3"><SubmitButton className="btn-secondary">Save feedback</SubmitButton></div>
+                    <summary className="cursor-pointer text-sm text-brand-700">{fbs.some((f) => f.interviewId === iv.id && f.userId === session.userId) ? "Edit my feedback" : "Record my feedback"}</summary>
+                    <FeedbackForm interviewId={iv.id} candidateId={id} status={iv.status}
+                      mine={fbs.find((f) => f.interviewId === iv.id && f.userId === session.userId)}
+                      scorecard={jobOfApp(iv.applicationId)?.scorecard ?? []} />
+                  </details>
+                  <details className="mt-1">
+                    <summary className="cursor-pointer text-sm text-brand-700">Reschedule or change</summary>
+                    <form action={rescheduleInterview.bind(null, iv.id)} className="mt-3 grid gap-3 sm:grid-cols-2">
+                      <div><label className="label">Round</label><input name="round" className="input" defaultValue={iv.round} /></div>
+                      <div><label className="label">How</label>
+                        <select name="mode" className="input" defaultValue={iv.mode}>{Object.entries(MODE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+                      <div><label className="label">Date</label><input name="date" type="date" className="input" required defaultValue={istDate(iv.scheduledAt)} /></div>
+                      <div><label className="label">Time (IST)</label><input name="time" type="time" className="input" required defaultValue={istTime(iv.scheduledAt)} /></div>
+                      <div><label className="label">Length (minutes)</label><input name="durationMin" type="number" className="input" defaultValue={iv.durationMin} /></div>
+                      <div><label className="label">Address or meeting link</label><input name="location" className="input" defaultValue={iv.location ?? ""} /></div>
+                      <div className="sm:col-span-2"><label className="label">Other interviewers (no login)</label><input name="interviewers" className="input" defaultValue={iv.interviewers ?? ""} /></div>
+                      {panel.length > 0 && (
+                        <fieldset className="sm:col-span-2">
+                          <legend className="label">Panel</legend>
+                          <div className="flex flex-wrap gap-2">
+                            {panel.map((p) => (
+                              <label key={p.id} className="flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 px-3 py-1.5 text-sm hover:border-brand-600 has-checked:border-brand-600 has-checked:bg-brand-50">
+                                <input type="checkbox" name="panel" value={p.id} defaultChecked={iv.panelUserIds.includes(p.id)} className="h-4 w-4 accent-brand-600" />
+                                {p.label}
+                              </label>
+                            ))}
+                          </div>
+                        </fieldset>
+                      )}
+                      <div className="flex flex-wrap gap-2 sm:col-span-2">
+                        <SubmitButton pendingText="Saving…">Save changes</SubmitButton>
+                        <SubmitButton className="btn-danger" formAction={deleteInterview.bind(null, iv.id)} confirm="Delete this interview and all feedback on it? To keep a record, mark it Cancelled instead.">Delete interview</SubmitButton>
+                      </div>
                     </form>
                   </details>
                 </li>
@@ -267,6 +310,61 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
               </details>
             ) : <p className="text-sm text-slate-500">Add the candidate to a job to make an offer.</p>}
           </section>
+
+          {/* Tasks */}
+          <section id="tasks" className="card scroll-mt-6 p-5">
+            <h2 className="mb-3 font-semibold">Tasks</h2>
+            <TaskForm back={`/hiring/candidates/${id}#tasks`} people={panel} candidateId={id} me={session.userId} />
+            <div className="mt-3"><TaskList tasks={openTasks} back={`/hiring/candidates/${id}#tasks`} showCandidate={false} /></div>
+            {doneTasks.length > 0 && (
+              <details className="mt-2"><summary className="cursor-pointer text-sm text-slate-500">Done ({doneTasks.length})</summary>
+                <TaskList tasks={doneTasks} back={`/hiring/candidates/${id}#tasks`} showCandidate={false} /></details>
+            )}
+          </section>
+
+          {/* Joining documents */}
+          {(atOffer || docs.length > 0) && (
+            <section id="documents" className="card scroll-mt-6 p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-semibold">Joining documents</h2>
+                {docs.length > 0 && <span className={`badge ${docsLeft ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-700"}`}>{docsLeft ? `${docsLeft} of ${docs.length} still needed` : "All received"}</span>}
+              </div>
+              {docs.length === 0 ? (
+                <form action={startDocumentChecklist.bind(null, id)}>
+                  <p className="mb-2 text-sm text-slate-500">Track Aadhaar, PAN, bank details and the rest before they join.</p>
+                  <SubmitButton className="btn-secondary">Start the documents checklist</SubmitButton>
+                </form>
+              ) : (
+                <>
+                  <ul className="divide-y divide-slate-100">
+                    {docs.map((d) => (
+                      <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                        <div className="min-w-0">
+                          <span className={d.receivedAt ? "text-slate-800" : "font-medium text-slate-900"}>{d.receivedAt ? "✓ " : ""}{d.name}</span>
+                          {d.receivedAt && <div className="text-xs text-slate-500">Received {dateIst(d.receivedAt)}{d.note ? ` · ${d.note}` : ""}{d.fileName ? <> · <a className="text-brand-700 hover:underline" href={`/hiring/documents/${d.id}`} target="_blank" rel="noreferrer">{d.fileName}</a></> : null}</div>}
+                        </div>
+                        {d.receivedAt ? (
+                          <form><SubmitButton className="text-xs text-slate-500 hover:text-red-700" formAction={undoDocument.bind(null, d.id)} confirm="Mark as not received? Any attached file is removed.">Undo</SubmitButton></form>
+                        ) : (
+                          <form action={receiveDocument.bind(null, d.id)} className="flex flex-wrap items-center gap-2">
+                            <input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" className="max-w-48 text-xs file:mr-2 file:rounded file:border-0 file:bg-brand-50 file:px-2 file:py-1 file:text-brand-700" aria-label={`${d.name} file (optional)`} />
+                            <input name="note" className="input !w-32 !py-1 text-xs" placeholder="Note (optional)" aria-label="Note" />
+                            <SubmitButton className="btn-secondary !py-1 text-xs" pendingText="Saving…">Received</SubmitButton>
+                            <SubmitButton className="text-xs text-slate-400 hover:text-red-700" formAction={removeDocumentItem.bind(null, d.id)} confirm={`Remove "${d.name}" from the checklist?`}>Not needed</SubmitButton>
+                          </form>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  <form action={addDocumentItem.bind(null, id)} className="mt-3 flex gap-2">
+                    <input name="name" className="input !py-1.5" placeholder="Another document, e.g. Police verification" aria-label="Document name" />
+                    <SubmitButton className="btn-secondary !py-1.5 whitespace-nowrap">Add</SubmitButton>
+                  </form>
+                  <p className="mt-2 text-xs text-slate-500">Files are kept with the candidate and only HR can open them.</p>
+                </>
+              )}
+            </section>
+          )}
 
           {/* Email */}
           <section id="email" className="card scroll-mt-6 p-5">

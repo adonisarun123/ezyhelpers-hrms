@@ -9,9 +9,12 @@ import { PageHeader } from "@/components/page-header";
 import { SubmitButton } from "@/components/submit-button";
 import { getSources, getStages } from "@/lib/hiring/service";
 import { setJobStatus } from "../../actions";
+import { bulkMove } from "../../more-actions";
+import { fillTemplate, mailtoBcc, mailtoLink } from "@/lib/hiring/template";
 import { JOB_STATUS, dateTimeIst, daysAgo, lakhs, one } from "../../fmt";
 
-const { jobOpenings, applications, candidates, interviews } = schema;
+const { jobOpenings, applications, candidates, interviews, emailTemplates } = schema;
+const COMPANY = process.env.COMPANY_NAME ?? "EzyHelpers";
 
 export default async function JobBoard({ params, searchParams }: PageProps<"/hiring/jobs/[id]">) {
   const id = Number((await params).id);
@@ -51,6 +54,12 @@ export default async function JobBoard({ params, searchParams }: PageProps<"/hir
     };
   });
   const boardStages = stages.filter((s) => showClosed || s.kind !== "rejected");
+  // After a bulk rejection: who to tell, with the "Not selected" email ready.
+  const notifyIds = one(sp.notify).split(".").map(Number).filter(Boolean);
+  const notify = rows.filter((r) => notifyIds.includes(r.app.id));
+  const [regret] = notify.length
+    ? (await db.select().from(emailTemplates)).filter((t) => /not selected|regret|reject/i.test(t.name))
+    : [];
   const st = JOB_STATUS[job.status];
   const hired = rows.filter((r) => r.app.status === "hired").length;
   const base = `/hiring/jobs/${id}`;
@@ -93,6 +102,7 @@ export default async function JobBoard({ params, searchParams }: PageProps<"/hir
         <div className="flex gap-2">
           <button className="btn-secondary" type="submit">Filter</button>
           <Link className="btn-secondary" href={qs({ view: view === "board" ? "list" : "" })}>{view === "board" ? "List view" : "Board view"}</Link>
+          {view !== "bulk" && <Link className="btn-secondary" href={qs({ view: "bulk" })}>Move several</Link>}
         </div>
       </form>
 
@@ -104,6 +114,68 @@ export default async function JobBoard({ params, searchParams }: PageProps<"/hir
             <Link href={`/hiring/upload?job=${id}`} className="btn">Upload CVs</Link>
             <Link href={`/hiring/candidates?job=${id}&add=1`} className="btn-secondary">Add from database</Link>
           </div>
+        </div>
+      ) : view === "bulk" ? (
+        <div className="space-y-4">
+          {notify.length > 0 && (
+            <section className="card border-amber-200 p-5">
+              <h2 className="font-semibold">Let them know</h2>
+              {!regret ? <p className="mt-1 text-sm text-slate-500">Add a &quot;Not selected&quot; email template in Setup to get a ready message here.</p> : (
+                <>
+                  <p className="mt-1 mb-3 text-sm text-slate-500">Each button opens your email app with the &quot;{regret.name}&quot; message filled in. The group email uses BCC so candidates don&apos;t see each other.</p>
+                  {notify.some((r) => r.c.email) && (
+                    <a className="btn mb-3" href={mailtoBcc(notify.map((r) => r.c.email).filter((e): e is string => !!e),
+                      fillTemplate(regret.subject, { job_title: job.title, company_name: COMPANY }),
+                      fillTemplate(regret.body, { candidate_name: "Candidate", job_title: job.title, company_name: COMPANY }))}>
+                      One BCC email to the {notify.filter((r) => r.c.email).length} with an email address
+                    </a>
+                  )}
+                  <ul className="divide-y divide-slate-100 text-sm">
+                    {notify.map(({ app, c }) => {
+                      const v = { candidate_name: c.name, job_title: job.title, company_name: COMPANY };
+                      const body = fillTemplate(regret.body, v);
+                      return (
+                        <li key={app.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                          <Link href={`/hiring/candidates/${c.id}`} className="font-medium hover:text-brand-700">{c.name}</Link>
+                          <span className="flex gap-2">
+                            {c.email && <a className="btn-secondary !py-1 text-xs" href={mailtoLink(c.email, fillTemplate(regret.subject, v), body)}>Email</a>}
+                            {c.phoneKey && <a className="btn-secondary !py-1 text-xs" target="_blank" rel="noreferrer" href={`https://wa.me/91${c.phoneKey}?text=${encodeURIComponent(body)}`}>WhatsApp</a>}
+                            {!c.email && !c.phoneKey && <span className="text-xs text-slate-400">No email or phone</span>}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              )}
+            </section>
+          )}
+          <form action={bulkMove.bind(null, id)} className="card overflow-x-auto">
+            <div className="flex flex-wrap items-end gap-3 border-b border-slate-100 p-4">
+              <div><label className="label" htmlFor="stageId">Move ticked candidates to</label>
+                <select id="stageId" name="stageId" className="input" required defaultValue="">
+                  <option value="" disabled>Pick a stage</option>
+                  {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select></div>
+              <div className="min-w-56 flex-1"><label className="label" htmlFor="reason">Reason (only used for rejections)</label>
+                <input id="reason" name="reason" className="input" placeholder="e.g. Not enough experience" /></div>
+              <SubmitButton pendingText="Moving…" confirm="Move all ticked candidates?">Move</SubmitButton>
+            </div>
+            <table className="table">
+              <thead><tr><th className="w-10"><span className="sr-only">Pick</span></th><th>Candidate</th><th>Stage</th><th>Source</th><th>In stage</th></tr></thead>
+              <tbody>
+                {cards.map((c) => (
+                  <tr key={c.appId}>
+                    <td><input type="checkbox" name="appId" value={c.appId} className="h-4 w-4 accent-brand-600" aria-label={`Pick ${c.name}`} /></td>
+                    <td><Link className="font-medium hover:text-brand-700" href={`/hiring/candidates/${c.candidateId}`}>{c.name}</Link><div className="text-xs text-slate-500">{c.subtitle}</div></td>
+                    <td>{stages.find((s) => s.id === c.stageId)?.name}</td>
+                    <td>{c.source ?? "—"}</td>
+                    <td>{c.days}d</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </form>
         </div>
       ) : view === "board" ? (
         <>

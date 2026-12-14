@@ -6,6 +6,7 @@ const TABS = [
   { href: "/hiring", label: "Jobs", match: (p: string) => p === "/hiring" || p.startsWith("/hiring/jobs") },
   { href: "/hiring/candidates", label: "Candidates", match: (p: string) => p.startsWith("/hiring/candidates") || p.startsWith("/hiring/upload") || p.startsWith("/hiring/import") },
   { href: "/hiring/interviews", label: "Interviews", match: (p: string) => p.startsWith("/hiring/interviews") },
+  { href: "/hiring/tasks", label: "Tasks", match: (p: string) => p.startsWith("/hiring/tasks") },
   { href: "/hiring/reports", label: "Reports", match: (p: string) => p.startsWith("/hiring/reports") },
   { href: "/hiring/setup", label: "Setup", match: (p: string) => p.startsWith("/hiring/setup") },
 ];

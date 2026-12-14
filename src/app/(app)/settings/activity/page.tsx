@@ -11,6 +11,7 @@ const ENTITIES: [string, string][] = [
   ["leave", "Leave"], ["tax_declaration", "Tax declarations"], ["statutory_rates", "Statutory rates"],
   ["tax_year", "Income-tax slabs"], ["holiday", "Holidays"], ["leave_type", "Leave types"],
   ["user", "Logins"], ["session", "Sign-ins"],
+  ["hiring", "Hiring: candidates"], ["hiring_job", "Hiring: jobs"], ["hiring_task", "Hiring: tasks"], ["hiring_setup", "Hiring: setup"],
 ];
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 const fmt = (v: unknown) => (v === null || v === undefined || v === "" ? "empty" : typeof v === "object" ? JSON.stringify(v) : String(v));

@@ -5,13 +5,15 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { allowed, requirePermission, requireSession } from "@/lib/auth";
+import { audit, changes } from "@/lib/audit";
+import { cleanScores, parseScorecard } from "@/lib/hiring/feedback";
 import { isOnPanel, panelOptions } from "@/lib/hiring/panel";
 import { emailKey, phoneKey, splitList } from "@/lib/hiring/keys";
 import {
   addToJob, findDuplicates, ingestCv, logEvent, mergeCandidates, moveApplication, type IngestResult,
 } from "@/lib/hiring/service";
 
-const { jobOpenings, candidates, applications, interviews, offers, hiringStages, candidateSources, emailTemplates } = schema;
+const { jobOpenings, candidates, applications, interviews, interviewFeedback, offers, hiringStages, candidateSources, emailTemplates } = schema;
 
 function go(path: string, kind: "ok" | "error", msg: string): never {
   redirect(`${path}${path.includes("?") ? "&" : "?"}${kind}=${encodeURIComponent(msg)}`);
@@ -45,6 +47,7 @@ const JobSchema = z.object({
   description: z.string().nullable(),
   skills: z.array(z.string()),
   hiringManager: z.string().nullable(),
+  scorecard: z.array(z.string()),
   status: z.enum(["draft", "open", "on_hold", "closed"]),
   publicApply: z.boolean(),
   targetDate: z.string().nullable(),
@@ -65,6 +68,7 @@ function parseJob(fd: FormData) {
     description: optStr(fd, "description"),
     skills: splitList(str(fd, "skills")),
     hiringManager: optStr(fd, "hiringManager"),
+    scorecard: parseScorecard(str(fd, "scorecard")),
     status: str(fd, "status") || "open",
     publicApply: fd.get("publicApply") === "on",
     targetDate: optStr(fd, "targetDate"),
@@ -76,6 +80,7 @@ export async function createJob(fd: FormData) {
   const r = parseJob(fd);
   if (!r.success) go("/hiring/jobs/new", "error", r.error.issues[0].message);
   const [row] = await db.insert(jobOpenings).values(r.data).returning({ id: jobOpenings.id });
+  await audit("create", "hiring_job", row.id, `Created job ${r.data.title}`);
   revalidatePath("/hiring");
   go(`/hiring/jobs/${row.id}`, "ok", "Job created. Upload CVs or add candidates to start the pipeline.");
 }
@@ -89,13 +94,15 @@ export async function updateJob(id: number, fd: FormData) {
     ...r.data,
     closedAt: r.data.status === "closed" ? (old?.closedAt ?? new Date()) : null,
   }).where(eq(jobOpenings.id, id));
+  if (old) await audit("update", "hiring_job", id, `Edited job ${r.data.title}`, changes(old, r.data));
   revalidatePath("/hiring");
   go(`/hiring/jobs/${id}`, "ok", "Job saved.");
 }
 
 export async function setJobStatus(id: number, status: "open" | "on_hold" | "closed") {
   await requirePermission("hiring");
-  await db.update(jobOpenings).set({ status, closedAt: status === "closed" ? new Date() : null }).where(eq(jobOpenings.id, id));
+  const [job] = await db.update(jobOpenings).set({ status, closedAt: status === "closed" ? new Date() : null }).where(eq(jobOpenings.id, id)).returning({ title: jobOpenings.title });
+  await audit("update", "hiring_job", id, `${job?.title ?? "Job"}: ${status === "closed" ? "closed" : status === "open" ? "reopened" : "put on hold"}`);
   revalidatePath("/hiring");
   go(`/hiring/jobs/${id}`, "ok", status === "closed" ? "Job closed." : status === "open" ? "Job reopened." : "Job put on hold.");
 }
@@ -252,7 +259,8 @@ export async function mergeInto(keepId: number, fd: FormData) {
 
 export async function deleteCandidate(id: number) {
   await requirePermission("hiring");
-  await db.delete(candidates).where(eq(candidates.id, id));
+  const [gone] = await db.delete(candidates).where(eq(candidates.id, id)).returning({ name: candidates.name });
+  if (gone) await audit("delete", "hiring", id, `Deleted candidate ${gone.name} with their CVs, interviews and history`);
   revalidatePath("/hiring", "layout");
   go("/hiring/candidates", "ok", "Candidate deleted.");
 }
@@ -315,30 +323,53 @@ export async function scheduleInterview(candidateId: number, fd: FormData) {
   go(`${path}?email=interview&interview=${iv.id}`, "ok", "Interview scheduled. Send the invitation below.");
 }
 
-/** HR, or a panel member from My interviews (`from=my`), records how an interview went. */
+/**
+ * Records one person's feedback on an interview. Each panel member (and HR) has their own
+ * entry, so several interviewers never overwrite each other. Also sets the interview outcome.
+ */
 export async function saveFeedback(interviewId: number, candidateId: number, fd: FormData) {
   const s = await requireSession();
   const fromMy = fd.get("from") === "my";
   const back = fromMy ? "/interviews?show=past" : `/hiring/candidates/${candidateId}`;
   const mayEdit = allowed(s, "hiring") || (allowed(s, "interviews") && (await isOnPanel(s.userId, interviewId)));
   if (!mayEdit) go(back, "error", "You are not on this interview's panel.");
+  const [row] = await db.select({ iv: interviews, candidateId: applications.candidateId, scorecard: jobOpenings.scorecard })
+    .from(interviews)
+    .innerJoin(applications, eq(interviews.applicationId, applications.id))
+    .innerJoin(jobOpenings, eq(applications.jobId, jobOpenings.id))
+    .where(eq(interviews.id, interviewId));
+  if (!row) go(back, "error", "That interview no longer exists.");
   const status = (str(fd, "status") || "completed") as "scheduled" | "completed" | "cancelled" | "no_show";
-  const rating = optInt(fd, "rating");
-  await db.update(interviews).set({
-    status, rating: rating && rating >= 1 && rating <= 5 ? rating : null,
-    recommendation: optStr(fd, "recommendation"), feedback: optStr(fd, "feedback"),
-  }).where(eq(interviews.id, interviewId));
-  const [iv] = await db.select().from(interviews).where(eq(interviews.id, interviewId));
+  if (!["scheduled", "completed", "cancelled", "no_show"].includes(status)) go(back, "error", "Pick how the interview went.");
+  const r = optInt(fd, "rating");
+  const rating = r && r >= 1 && r <= 5 ? r : null;
+  const rec = optStr(fd, "recommendation");
+  const recommendation = rec && ["strong_yes", "yes", "no", "strong_no"].includes(rec) ? rec : null;
+  const comments = optStr(fd, "feedback");
+  const raw: Record<string, unknown> = {};
+  row.scorecard.forEach((c, i) => { raw[c] = fd.get(`score_${i}`); });
+  const scores = cleanScores(row.scorecard, raw);
+  const hasFeedback = rating !== null || recommendation !== null || !!comments || Object.keys(scores).length > 0;
+
+  await db.update(interviews).set({ status }).where(eq(interviews.id, interviewId));
+  if (hasFeedback) {
+    const now = new Date();
+    await db.insert(interviewFeedback).values({
+      interviewId, userId: s.userId, authorName: s.name || s.email, rating, recommendation, comments, scores,
+    }).onConflictDoUpdate({
+      target: [interviewFeedback.interviewId, interviewFeedback.userId],
+      set: { authorName: s.name || s.email, rating, recommendation, comments, scores, updatedAt: now },
+    });
+  }
   // Trust the interview's own candidate, not the id the form was bound with.
-  const [app] = iv ? await db.select({ candidateId: applications.candidateId }).from(applications).where(eq(applications.id, iv.applicationId)) : [];
   await logEvent({
-    candidateId: app?.candidateId ?? candidateId, applicationId: iv?.applicationId, type: "interview",
-    text: `${iv?.round ?? "Interview"}: ${status.replace("_", " ")}${rating ? `, rated ${rating}/5` : ""}${optStr(fd, "recommendation") ? `, ${str(fd, "recommendation").replace("_", " ")}` : ""}`,
+    candidateId: row.candidateId, applicationId: row.iv.applicationId, type: "interview",
+    text: `${row.iv.round}: ${status.replace("_", " ")}${hasFeedback ? `. Feedback from ${s.name || s.email}` : ""}${rating ? `, rated ${rating}/5` : ""}${recommendation ? `, ${recommendation.replace("_", " ")}` : ""}`,
     userEmail: s.email,
   });
   revalidatePath("/hiring", "layout");
   revalidatePath("/interviews");
-  go(back, "ok", "Feedback saved. Thank you!");
+  go(back, "ok", hasFeedback ? "Feedback saved. Thank you!" : "Interview updated.");
 }
 
 /* ───────── Offers ───────── */
@@ -449,6 +480,7 @@ export async function saveStage(fd: FormData) {
       await tx.insert(hiringStages).values({ name, position: pos, kind: "active" });
     });
   }
+  await audit(id ? "update" : "create", "hiring_setup", id, `Pipeline stage ${id ? "renamed to" : "added:"} ${name}`);
   revalidatePath("/hiring", "layout");
   go("/hiring/setup", "ok", "Stage saved.");
 }
@@ -475,6 +507,7 @@ export async function deleteStage(id: number) {
   const actives = await db.select().from(hiringStages).where(eq(hiringStages.kind, "active"));
   if (actives.length <= 1) go("/hiring/setup", "error", "Keep at least one stage.");
   await db.delete(hiringStages).where(eq(hiringStages.id, id));
+  await audit("delete", "hiring_setup", id, `Pipeline stage removed: ${st.name}`);
   revalidatePath("/hiring", "layout");
   go("/hiring/setup", "ok", "Stage removed.");
 }
@@ -484,13 +517,15 @@ export async function addSource(fd: FormData) {
   const name = str(fd, "name");
   if (!name) go("/hiring/setup", "error", "Enter a source name.");
   await db.insert(candidateSources).values({ name }).onConflictDoUpdate({ target: candidateSources.name, set: { active: true } });
+  await audit("create", "hiring_setup", null, `Candidate source added: ${name}`);
   revalidatePath("/hiring", "layout");
   go("/hiring/setup", "ok", "Source added.");
 }
 
 export async function hideSource(id: number) {
   await requirePermission("hiring");
-  await db.update(candidateSources).set({ active: false }).where(eq(candidateSources.id, id));
+  const [src] = await db.update(candidateSources).set({ active: false }).where(eq(candidateSources.id, id)).returning({ name: candidateSources.name });
+  await audit("update", "hiring_setup", id, `Candidate source hidden: ${src?.name ?? id}`);
   revalidatePath("/hiring", "layout");
   go("/hiring/setup", "ok", "Source hidden. Candidates already tagged keep it.");
 }
@@ -502,13 +537,15 @@ export async function saveTemplate(fd: FormData) {
   if (!v.name || !v.subject || !v.body.trim()) go("/hiring/setup#templates", "error", "Fill in the name, subject and message.");
   if (id) await db.update(emailTemplates).set(v).where(eq(emailTemplates.id, id));
   else await db.insert(emailTemplates).values(v);
+  await audit(id ? "update" : "create", "hiring_setup", id, `Email template saved: ${v.name}`);
   revalidatePath("/hiring", "layout");
   go("/hiring/setup#templates", "ok", "Template saved.");
 }
 
 export async function deleteTemplate(id: number) {
   await requirePermission("hiring");
-  await db.delete(emailTemplates).where(eq(emailTemplates.id, id));
+  const [tpl] = await db.delete(emailTemplates).where(eq(emailTemplates.id, id)).returning({ name: emailTemplates.name });
+  await audit("delete", "hiring_setup", id, `Email template deleted: ${tpl?.name ?? id}`);
   revalidatePath("/hiring", "layout");
   go("/hiring/setup#templates", "ok", "Template deleted.");
 }

@@ -1,8 +1,11 @@
 import Link from "next/link";
-import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { CalendarIcon, CheckIcon, ChevronRight, PlaneIcon, UsersIcon, WalletIcon } from "@/components/icons";
 import { PageHeader } from "@/components/page-header";
+import { TaskList } from "@/components/hiring/tasks";
+import { loadTasks } from "@/lib/hiring/task-queries";
+import { allowed } from "@/lib/auth";
 import { requirePermission } from "@/lib/auth";
 import { approvedLeaveDays, attendanceMarks, calendarContext } from "@/lib/attendance";
 import { WEEKDAYS, todayIst, weekday } from "@/lib/dates";
@@ -11,7 +14,7 @@ import { periodLabel, rupees } from "@/lib/format";
 import { getStatutorySettings, getTaxYear, missingRates } from "@/lib/settings";
 
 export default async function Dashboard() {
-  await requirePermission("dashboard");
+  const session = await requirePermission("dashboard");
 
   const today = todayIst();
   const [ty, tm] = today.split("-").map(Number);
@@ -33,6 +36,12 @@ export default async function Dashboard() {
     .innerJoin(schema.leaveTypes, eq(schema.leaveRequests.leaveTypeId, schema.leaveTypes.id))
     .where(eq(schema.leaveRequests.status, "pending"))
     .orderBy(schema.leaveRequests.fromDate);
+
+  // Hiring tasks for me or for anyone, due today or earlier (or with no date).
+  const tasks = allowed(session, "hiring")
+    ? (await loadTasks({ where: or(eq(schema.hiringTasks.assigneeUserId, session.userId), isNull(schema.hiringTasks.assigneeUserId)) }))
+      .filter((t) => !t.dueDate || t.dueDate <= today)
+    : [];
 
   const cal = await calendarContext(today, today);
   const leaveToday = await approvedLeaveDays(ids, today, today, cal.weeklyOff, cal.holidays);
@@ -166,6 +175,16 @@ export default async function Dashboard() {
           )}
         </section>
       </div>
+
+      {tasks.length > 0 && (
+        <section className="card p-5">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="flex items-center gap-2 font-semibold"><CheckIcon className="h-5 w-5 text-brand-600" /> Hiring tasks for today</h2>
+            <Link href="/hiring/tasks" className="text-sm text-brand-700 hover:underline">All tasks</Link>
+          </div>
+          <TaskList tasks={tasks.slice(0, 6)} back="/" />
+        </section>
+      )}
 
       <section className="card">
         <div className="flex items-center justify-between px-5 pt-5 pb-3">

@@ -12,3 +12,13 @@ export const TEMPLATE_FIELDS = [
 export function mailtoLink(to: string, subject: string, body: string) {
   return `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
+
+/** mailto: link for several recipients (each address encoded, separated by commas as RFC 6068 expects). */
+export function mailtoMany(to: string[], subject: string, body: string) {
+  return `mailto:${to.map(encodeURIComponent).join(",")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
+/** BCC-only mailto, so people in a group email don't see each other's addresses. */
+export function mailtoBcc(bcc: string[], subject: string, body: string) {
+  return `mailto:?bcc=${bcc.map(encodeURIComponent).join(",")}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
