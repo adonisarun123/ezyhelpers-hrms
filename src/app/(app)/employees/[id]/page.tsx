@@ -165,7 +165,7 @@ export default async function EmployeeProfile({ params, searchParams }: PageProp
           {([
             ["Reports to", manager ? <Link key="m" href={`/employees/${manager.id}`} className="text-brand-700 hover:underline">{manager.name}</Link> : null],
             ["Joined", fmtDate(e.dateOfJoining)],
-            ["Team", reports.length ? `${reports.length} report${reports.length === 1 ? "s" : ""} to them` : null],
+            ["Team", reports.length ? (reports.length === 1 ? `${reports[0].name} reports to them` : `${reports.length} people report to them`) : null],
             ["Category", categoryLabel(e.category)],
           ] as [string, React.ReactNode][]).map(([k, v]) => (
             <div key={k} className="bg-white px-5 py-3">
