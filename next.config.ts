@@ -3,6 +3,17 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // CV uploads go one file per request; Vercel caps request bodies at about 4.5 MB.
   experimental: { serverActions: { bodySizeLimit: "4.5mb" } },
+  // Secret Santa personal links: never cached, indexed or passed on as a referrer.
+  async headers() {
+    return [{
+      source: "/santa/:path*",
+      headers: [
+        { key: "Cache-Control", value: "private, no-store" },
+        { key: "Referrer-Policy", value: "no-referrer" },
+        { key: "X-Robots-Tag", value: "noindex, nofollow" },
+      ],
+    }];
+  },
   turbopack: {
     rules: {
       "*.css": {

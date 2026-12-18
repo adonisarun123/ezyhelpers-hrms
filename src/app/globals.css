@@ -70,3 +70,24 @@ body {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* ---- Secret Santa employee pages (warm paper, evergreen ink, cranberry action) ---- */
+.santa-btn {
+  @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#A3213B] px-6 text-base font-semibold text-white shadow-sm transition hover:bg-[#8c1c32] focus-visible:ring-4 focus-visible:ring-[#A3213B]/30 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60;
+}
+.santa-btn-quiet {
+  @apply inline-flex min-h-12 items-center justify-center rounded-full border border-[#103D32]/25 bg-white px-6 text-base font-medium text-[#103D32] transition hover:bg-[#103D32]/5 focus-visible:ring-4 focus-visible:ring-[#103D32]/20 focus-visible:outline-none disabled:opacity-60;
+}
+.santa-input {
+  @apply w-full rounded-lg border border-[#d9ccb2] bg-white px-3 py-2.5 text-base text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#103D32] focus:ring-3 focus:ring-[#103D32]/15;
+}
+.santa-label {
+  @apply mb-1 block text-sm font-medium text-[#103D32];
+}
+.santa-box svg { overflow: visible; }
+.santa-lid { transform-box: fill-box; transform-origin: 50% 100%; transition: transform 0.9s cubic-bezier(0.3, 1.4, 0.5, 1), opacity 0.9s; }
+.santa-box.is-opening .santa-lid { transform: translateY(-46px) rotate(-14deg); opacity: 0; }
+.santa-box.is-opening { animation: santa-wiggle 0.35s ease-in-out 2; }
+@keyframes santa-wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-3deg); } 75% { transform: rotate(3deg); } }
+.santa-tag { animation: santa-unfold 0.45s ease-out; transform-origin: top center; }
+@keyframes santa-unfold { from { opacity: 0; transform: translateY(-8px) scaleY(0.92); } to { opacity: 1; transform: none; } }
