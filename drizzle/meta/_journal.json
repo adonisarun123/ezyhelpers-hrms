@@ -78,6 +78,13 @@
       "when": 1797213764870,
       "tag": "0010_hiring_extras",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797593950192,
+      "tag": "0011_people_offices",
+      "breakpoints": true
     }
   ]
 }

@@ -37,7 +37,7 @@ export async function applyLeave(fd: FormData) {
   if (!employee) back(path, "error=Employee+not+found");
 
   const cal = await calendarContext(from, to);
-  const days = leaveDays(from, to, halfDay, cal.weeklyOff, cal.holidays);
+  const days = leaveDays(from, to, halfDay, cal.weeklyOff, cal.holidaysFor(employee!.officeId));
   if (!(days > 0)) back(path, "error=Those+dates+are+all+holidays+or+weekly+offs");
   if ((await overlapping(employeeId, from, to)).length) back(path, "error=There+is+already+leave+on+some+of+those+dates");
 

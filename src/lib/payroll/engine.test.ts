@@ -10,7 +10,7 @@ import {
   type Extras,
   type SalaryInput,
 } from "./engine";
-import { defaultRules, defaultTaxYear } from "./rules";
+import { defaultRules, defaultTaxYear, pfCeilingFor } from "./rules";
 
 const base: SalaryInput = {
   payrollStatus: "on_payroll",
@@ -201,5 +201,53 @@ describe("old regime", () => {
   it("refuses the old regime when its rules are missing", () => {
     const rules = { ...defaultRules(2026), tax: { ...tax, oldRegime: null } };
     expect(() => computePayslip({ ...base, declaration: decl }, { year: 2026, month: 4, lopDays: 0 }, ZERO, rules)).toThrow(/Old-regime/);
+  });
+});
+
+describe("salary break-up with medical and conveyance", () => {
+  it("splits gross into five parts that add up", () => {
+    const s = splitGross(40000);
+    expect(s).toEqual({ basic: 20000, hra: 8000, medical: 1250, conveyance: 1600, special: 9150 });
+    expect(s.basic + s.hra + s.medical + s.conveyance + s.special).toBe(40000);
+  });
+  it("shrinks the fixed allowances for small salaries", () => {
+    const s = splitGross(4000);
+    expect(s).toEqual({ basic: 2000, hra: 800, medical: 0, conveyance: 1200, special: 0 });
+  });
+  it("adds medical and conveyance to gross but not to PF wages", () => {
+    const p = calc({ ...base, medical: 1250, conveyance: 1600 }, nov2026);
+    expect(p.gross).toBe(18000 + 2850);
+    expect(p.pfWage).toBe(10000);
+    expect(p.medical).toBe(1250);
+  });
+  it("reduces them for loss-of-pay days", () => {
+    const p = calc({ ...base, medical: 1500, conveyance: 1500 }, { ...nov2026, lopDays: 15 });
+    expect(p.medical).toBe(750);
+    expect(p.conveyance).toBe(750);
+  });
+});
+
+describe("PF wage ceiling of ₹15,000 and ₹25,000", () => {
+  const s = { pfWageCeiling: 15000, pfNewWageCeiling: 25000, pfNewCeilingFrom: "2026-09-17" };
+  it("uses the old ceiling before the change and the new one from that month on", () => {
+    expect(pfCeilingFor(s, 2026, 8)).toBe(15000);
+    expect(pfCeilingFor(s, 2026, 9)).toBe(25000);
+    expect(pfCeilingFor(s, 2027, 1)).toBe(25000);
+    expect(pfCeilingFor({ pfWageCeiling: 15000 }, 2027, 1)).toBe(15000);
+  });
+  const rules = (ceiling: number) => {
+    const r = defaultRules(2026);
+    return { ...r, pf: { ...r.pf, wageCeiling: ceiling } };
+  };
+  const high = { ...base, basic: 30000, hra: 12000, special: 8000, tdsApplicable: false };
+  it("caps PF at ₹1,800 with the ₹15,000 ceiling", () => {
+    expect(calc(high, nov2026, ZERO, rules(15000)).pfEmployee).toBe(1800);
+  });
+  it("caps PF at ₹3,000 with the ₹25,000 ceiling", () => {
+    expect(calc(high, nov2026, ZERO, rules(25000)).pfEmployee).toBe(3000);
+  });
+  it("takes 12% of Basic when Basic is under the ceiling", () => {
+    expect(calc({ ...high, basic: 20000 }, nov2026, ZERO, rules(25000)).pfEmployee).toBe(2400);
+    expect(calc({ ...high, basic: 12000 }, nov2026, ZERO, rules(15000)).pfEmployee).toBe(1440);
   });
 });

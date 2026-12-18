@@ -26,6 +26,18 @@ export const taxRegimeEnum = pgEnum("tax_regime", ["new", "old"]);
 export const declarationStatusEnum = pgEnum("declaration_status", ["submitted", "approved", "rejected"]);
 export const leaveStatusEnum = pgEnum("leave_status", ["pending", "approved", "rejected", "cancelled"]);
 
+/** Company offices and branches. Employees belong to one; holidays can be per office. */
+export const offices = pgTable("offices", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  city: text("city"),
+  /** Indian state, used to warn when Professional Tax rules differ from Karnataka's. */
+  state: text("state"),
+  address: text("address"),
+  active: boolean("active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const employees = pgTable("employees", {
   id: serial("id").primaryKey(),
   empCode: text("emp_code").notNull().unique(),
@@ -39,6 +51,20 @@ export const employees = pgTable("employees", {
   department: text("department"),
   dateOfJoining: date("date_of_joining"),
   dateOfExit: date("date_of_exit"),
+  officeId: integer("office_id").references(() => offices.id, { onDelete: "set null" }),
+  /** permanent | probation | intern | contract */
+  employmentType: text("employment_type").notNull().default("permanent"),
+  probationEndDate: date("probation_end_date"),
+  /** office | hybrid | remote */
+  workMode: text("work_mode").notNull().default("office"),
+  reportingManagerId: integer("reporting_manager_id"),
+  /** Why they left: resigned | absconding | terminated | retired | contract_end | other. */
+  exitReason: text("exit_reason"),
+  exitNote: text("exit_note"),
+  /** Final salary is held (e.g. absconding) and left out of payroll until cleared. */
+  holdFinalPay: boolean("hold_final_pay").notNull().default(false),
+  exitRecordedBy: text("exit_recorded_by"),
+  exitRecordedAt: timestamp("exit_recorded_at", { withTimezone: true }),
   dateOfBirth: date("date_of_birth"),
   gender: text("gender"),
   fatherOrSpouseName: text("father_or_spouse_name"),
@@ -54,6 +80,8 @@ export const employees = pgTable("employees", {
   // Monthly salary structure in whole rupees (only used when on payroll).
   basic: integer("basic").notNull().default(0),
   hra: integer("hra").notNull().default(0),
+  medical: integer("medical").notNull().default(0),
+  conveyance: integer("conveyance").notNull().default(0),
   special: integer("special").notNull().default(0),
   pfApplicable: boolean("pf_applicable").notNull().default(true),
   esiMode: esiModeEnum("esi_mode").notNull().default("auto"),
@@ -131,6 +159,8 @@ export const payslips = pgTable(
     paidDays: doublePrecision("paid_days").notNull(),
     basic: integer("basic").notNull(),
     hra: integer("hra").notNull(),
+    medical: integer("medical").notNull().default(0),
+    conveyance: integer("conveyance").notNull().default(0),
     special: integer("special").notNull(),
     // One-off amounts HR enters for this month.
     incentive: integer("incentive").notNull().default(0),
@@ -170,6 +200,9 @@ export const statutorySettings = pgTable("statutory_settings", {
   pfEmployerPct: doublePrecision("pf_employer_pct"),
   pfEpsPct: doublePrecision("pf_eps_pct"),
   pfWageCeiling: integer("pf_wage_ceiling"),
+  /** A raised PF wage ceiling and the date it starts (e.g. ₹25,000 from 17 Sep 2026). */
+  pfNewWageCeiling: integer("pf_new_wage_ceiling"),
+  pfNewCeilingFrom: date("pf_new_ceiling_from"),
   pfEdliPct: doublePrecision("pf_edli_pct"),
   pfAdminPct: doublePrecision("pf_admin_pct"),
   pfEpsAgeLimit: integer("pf_eps_age_limit"),
@@ -227,6 +260,18 @@ export const holidays = pgTable("holidays", {
   date: date("date").notNull().unique(),
   name: text("name").notNull(),
 });
+
+/** Holidays that apply to one office only (regional festivals), on top of company-wide ones. */
+export const officeHolidays = pgTable(
+  "office_holidays",
+  {
+    id: serial("id").primaryKey(),
+    officeId: integer("office_id").notNull().references(() => offices.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    name: text("name").notNull(),
+  },
+  (t) => [uniqueIndex("office_holidays_office_date").on(t.officeId, t.date)],
+);
 
 export const leaveTypes = pgTable("leave_types", {
   id: serial("id").primaryKey(),
@@ -309,6 +354,7 @@ export const auditLog = pgTable("audit_log", {
 export type TaxDeclaration = typeof taxDeclarations.$inferSelect;
 export type AuditEntry = typeof auditLog.$inferSelect;
 export type Employee = typeof employees.$inferSelect;
+export type Office = typeof offices.$inferSelect;
 export type NewEmployee = typeof employees.$inferInsert;
 export type Payslip = typeof payslips.$inferSelect;
 export type PayrollRun = typeof payrollRuns.$inferSelect;

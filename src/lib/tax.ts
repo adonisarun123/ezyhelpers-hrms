@@ -6,7 +6,7 @@ import { todayIst } from "./dates";
 import { fyLabel } from "./tax-format";
 
 export { fyLabel };
-import { financialYearOf, taxWorking, type Declaration, type TaxWorking } from "./payroll/engine";
+import { financialYearOf, monthlyGross, taxWorking, type Declaration, type TaxWorking } from "./payroll/engine";
 import { getStatutorySettings, getTaxYear } from "./settings";
 
 
@@ -34,8 +34,8 @@ export async function regimeEstimate(e: Employee, fy: number, d: Declaration | n
   const tax = await getTaxYear(fy);
   if (!tax) return null;
   const s = await getStatutorySettings();
-  const gross = (e.basic + e.hra + e.special) * 12;
-  const pt = e.ptApplicable && s.ptThreshold !== null && e.basic + e.hra + e.special >= s.ptThreshold
+  const gross = monthlyGross(e) * 12;
+  const pt = e.ptApplicable && s.ptThreshold !== null && monthlyGross(e) >= s.ptThreshold
     ? (s.ptMonthly ?? 0) * 11 + (s.ptFebruary ?? 0) : 0;
   const income = { gross, basic: e.basic * 12, hra: e.hra * 12, professionalTax: pt, rentMonths: 12 };
   const base: Declaration = d ?? { regime: "new", rentMonthly: 0, metroCity: false, sec80c: 0, sec80d: 0, homeLoanInterest: 0, nps80ccd1b: 0 };
@@ -53,7 +53,7 @@ export type Form16 = {
   months: Form16Month[];
   periodFrom: string | null;
   periodTo: string | null;
-  basic: number; hra: number; special: number; incentive: number;
+  basic: number; hra: number; medical: number; conveyance: number; special: number; incentive: number;
   openingGross: number; openingTds: number;
   professionalTax: number;
   tdsDeducted: number;
@@ -80,6 +80,7 @@ export async function form16For(employeeId: number, fy: number): Promise<Form16 
   })) ?? null;
   const approved = declaration?.status === "approved" ? declaration : null;
 
+  const medical = sum((p) => p.medical), conveyance = sum((p) => p.conveyance);
   const basic = sum((p) => p.basic), hra = sum((p) => p.hra), special = sum((p) => p.special), incentive = sum((p) => p.incentive);
   const professionalTax = sum((p) => p.pt);
   const gross = sum((p) => p.gross) + openingGross;
@@ -104,7 +105,7 @@ export async function form16For(employeeId: number, fy: number): Promise<Form16 
     })),
     periodFrom: inFy.length ? `${inFy[0].r.year}-${String(inFy[0].r.month).padStart(2, "0")}-01` : null,
     periodTo: inFy.length ? last(inFy[inFy.length - 1].r.year, inFy[inFy.length - 1].r.month) : null,
-    basic, hra, special, incentive, openingGross, openingTds, professionalTax,
+    basic, hra, medical, conveyance, special, incentive, openingGross, openingTds, professionalTax,
     tdsDeducted: sum((p) => p.tds) + openingTds,
     working, error,
   };

@@ -3,7 +3,9 @@ import { db, schema } from "@/db";
 import { Flash } from "@/components/flash";
 import { SubmitButton } from "@/components/submit-button";
 import { requirePermission } from "@/lib/auth";
-import { approvedLeaveDays, calendarContext } from "@/lib/attendance";
+import { approvedLeaveDays, calendarContext, personMonth } from "@/lib/attendance";
+import { AttendanceRibbon, MonthNumbers } from "@/components/attendance-ribbon";
+import { EMPLOYMENT_TYPES, WORK_MODES } from "@/lib/employee-schema";
 import { todayIst, weekday } from "@/lib/dates";
 import { categoryLabel, periodLabel, rupees } from "@/lib/format";
 import { checkIn, checkOut } from "./actions";
@@ -11,14 +13,14 @@ import { checkIn, checkOut } from "./actions";
 const time = (d: Date | null) =>
   d ? d.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" }) : null;
 
-async function TodayCard({ employeeId }: { employeeId: number }) {
+async function TodayCard({ employeeId, officeId }: { employeeId: number; officeId: number | null }) {
   const date = todayIst();
   const [row, cal] = await Promise.all([
     db.query.attendance.findFirst({ where: and(eq(schema.attendance.employeeId, employeeId), eq(schema.attendance.date, date)) }),
     calendarContext(date, date),
   ]);
-  const leave = (await approvedLeaveDays([employeeId], date, date, cal.weeklyOff, cal.holidays)).get(employeeId)?.get(date);
-  const holiday = cal.holidayNames.get(date);
+  const leave = (await approvedLeaveDays([employeeId], date, date, cal.weeklyOff, cal.holidaysFor(officeId))).get(employeeId)?.get(date);
+  const holiday = cal.holidayName(officeId, date);
   const off = cal.weeklyOff.includes(weekday(date));
   const label = new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
   let note: string | null = null;
@@ -64,15 +66,43 @@ export default async function MyPayslips({ searchParams }: PageProps<"/me">) {
         .where(and(eq(schema.payslips.employeeId, employee.id), eq(schema.payrollRuns.status, "finalized")))
         .orderBy(desc(schema.payrollRuns.year), desc(schema.payrollRuns.month))
     : [];
+  const today = todayIst();
+  const [ty, tm] = today.split("-").map(Number);
+  const [month, office, manager] = employee ? await Promise.all([
+    personMonth(employee, ty, tm, today),
+    employee.officeId ? db.query.offices.findFirst({ where: eq(schema.offices.id, employee.officeId) }) : null,
+    employee.reportingManagerId ? db.query.employees.findFirst({ where: eq(schema.employees.id, employee.reportingManagerId) }) : null,
+  ]) : [null, null, null];
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold">{employee ? employee.name : "My payslips"}</h1>
-        {employee && <p className="text-sm text-slate-500">{employee.empCode} · {categoryLabel(employee.category)}{employee.designation ? ` · ${employee.designation}` : ""}</p>}
+        {employee && <p className="text-sm text-slate-500">{[employee.designation, categoryLabel(employee.category), employee.empCode].filter(Boolean).join(", ")}</p>}
       </div>
       <Flash error={error} ok={ok} />
-      {employee && employee.status === "active" && <TodayCard employeeId={employee.id} />}
+      {employee && employee.status === "active" && <TodayCard employeeId={employee.id} officeId={employee.officeId} />}
+      {employee && (
+        <section className="card p-5">
+          <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+            {([
+              ["Employment", `${EMPLOYMENT_TYPES[employee.employmentType as keyof typeof EMPLOYMENT_TYPES] ?? employee.employmentType}${employee.employmentType === "probation" && employee.probationEndDate ? ` until ${employee.probationEndDate.split("-").reverse().join("-")}` : ""}`],
+              ["Works", WORK_MODES[employee.workMode as keyof typeof WORK_MODES] ?? employee.workMode],
+              ["Office", office?.name ?? "Not set"],
+              ["Reports to", manager?.name ?? "Not set"],
+            ] as [string, string][]).map(([k, v]) => (
+              <div key={k}><dt className="text-xs text-slate-500">{k}</dt><dd className="mt-0.5 font-medium text-slate-900">{v}</dd></div>
+            ))}
+          </dl>
+          {month && (
+            <div className="mt-5 border-t border-slate-100 pt-5">
+              <h2 className="mb-3 font-semibold">My attendance, {periodLabel(ty, tm)}</h2>
+              <AttendanceRibbon days={month.days} today={today} />
+              {month.summary && <div className="mt-4"><MonthNumbers s={month.summary} /></div>}
+            </div>
+          )}
+        </section>
+      )}
       <h2 className="font-semibold">My payslips</h2>
       {!employee ? (
         <p className="text-sm text-slate-500">This login is not linked to an employee record.</p>

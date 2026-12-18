@@ -20,6 +20,11 @@ export const EmployeeSchema = z.object({
   dateOfJoining: opt,
   dateOfExit: opt,
   dateOfBirth: opt,
+  officeId: z.coerce.number().int().positive().nullable().catch(null),
+  employmentType: z.enum(["permanent", "probation", "intern", "contract"]).catch("permanent"),
+  probationEndDate: opt,
+  workMode: z.enum(["office", "hybrid", "remote"]).catch("office"),
+  reportingManagerId: z.coerce.number().int().positive().nullable().catch(null),
   gender: z.enum(["female", "male", "other"]).nullable().catch(null),
   fatherOrSpouseName: opt,
   address: opt,
@@ -33,6 +38,8 @@ export const EmployeeSchema = z.object({
   bankIfsc: opt.refine((v) => v === null || /^[A-Z]{4}0[A-Z0-9]{6}$/.test(v), "IFSC should look like HDFC0001234"),
   basic: money,
   hra: money,
+  medical: money,
+  conveyance: money,
   special: money,
   pfApplicable: z.boolean(),
   esiMode: z.enum(["auto", "yes", "no"]),
@@ -47,9 +54,33 @@ export type EmployeeData = z.infer<typeof EmployeeSchema>;
 
 /** Fields edited together on each tab of the employee profile. */
 export const SECTIONS = {
-  job: ["empCode", "name", "designation", "department", "category", "payrollStatus", "status", "dateOfJoining", "dateOfExit"],
+  job: ["empCode", "name", "designation", "department", "category", "payrollStatus", "dateOfJoining", "dateOfExit"],
+  work: ["officeId", "employmentType", "probationEndDate", "workMode", "reportingManagerId"],
   personal: ["email", "phone", "dateOfBirth", "gender", "fatherOrSpouseName", "address", "emergencyContactName", "emergencyContactPhone"],
-  salary: ["basic", "hra", "special", "pfApplicable", "esiMode", "ptApplicable", "tdsApplicable", "openingFy", "openingGross", "openingTds"],
+  salary: ["basic", "hra", "medical", "conveyance", "special", "pfApplicable", "esiMode", "ptApplicable", "tdsApplicable", "openingFy", "openingGross", "openingTds"],
   bank: ["pan", "uan", "esiNumber", "bankName", "bankAccount", "bankIfsc"],
 } as const satisfies Record<string, readonly (keyof EmployeeData)[]>;
 export type Section = keyof typeof SECTIONS;
+
+export const EMPLOYMENT_TYPES = {
+  permanent: "Permanent",
+  probation: "On probation",
+  intern: "Intern",
+  contract: "Contract",
+} as const;
+
+export const WORK_MODES = {
+  office: "Work from office",
+  hybrid: "Hybrid",
+  remote: "Work from home",
+} as const;
+
+export const EXIT_REASONS = {
+  resigned: "Resigned",
+  absconding: "Absconding",
+  terminated: "Terminated",
+  retired: "Retired",
+  contract_end: "Contract or internship ended",
+  other: "Other",
+} as const;
+export type ExitReason = keyof typeof EXIT_REASONS;

@@ -26,13 +26,13 @@ export function Sidebar({ items, email, role, logout }: {
     <nav className="flex flex-1 flex-col gap-1 px-3">
       {items.map((it) => {
         if (it.heading) {
-          return <div key={`h-${it.label}`} className="mt-4 px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-brand-300">{it.label}</div>;
+          return <div key={`h-${it.label}`} className="mt-4 px-3 pb-1 text-xs font-medium text-brand-300">{it.label}</div>;
         }
         const Icon = ICONS[it.icon];
         const active = isActive(pathname, it.href);
         return (
-          <Link key={it.href} href={it.href} onClick={() => setOpen(false)}
-            className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${active ? "bg-white/15 text-white shadow-[inset_3px_0_0_var(--color-brand-300)]" : "text-brand-100 hover:bg-white/10 hover:text-white"}`}>
+          <Link key={it.href} href={it.href} onClick={() => setOpen(false)} aria-current={active ? "page" : undefined}
+            className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${active ? "bg-white/15 text-white shadow-[inset_3px_0_0_var(--color-brand-300)]" : "text-brand-100 hover:bg-white/10 hover:text-white"} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-300`}>
             <Icon className="h-5 w-5 shrink-0" />
             <span className="flex-1">{it.label}</span>
             {it.badge ? <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-semibold text-amber-950">{it.badge}</span> : null}

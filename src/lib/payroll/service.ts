@@ -4,7 +4,8 @@ import { db, schema } from "@/db";
 import type { Employee } from "@/db/schema";
 import { monthSummaries } from "../attendance";
 import { loadRules } from "../settings";
-import { computePayslip, financialYearOf } from "./engine";
+import { computePayslip, financialYearOf, monthlyGross } from "./engine";
+import { pfCeilingFor } from "./rules";
 
 const { employees, payrollRuns, payslips } = schema;
 
@@ -50,7 +51,7 @@ async function ytdFor(e: Employee, year: number, month: number) {
     let missing = 0;
     for (let i = first; i < current; i++) if (!covered.has(i)) missing++;
     if (missing > 0) {
-      grossPaid += missing * (e.basic + e.hra + e.special);
+      grossPaid += missing * monthlyGross(e);
       warning = `${missing} earlier month(s) this financial year have no payslip here; TDS assumes they were paid at the current salary with no tax deducted. Enter opening balances on the employee page if that is wrong.`;
     }
   }
@@ -93,10 +94,13 @@ export async function calculateRun(
   const existing = await db.select().from(payslips).where(eq(payslips.runId, runId));
   const prev = new Map(existing.map((p) => [p.employeeId, p]));
 
-  const staff = (await db.select().from(employees)).filter((e) =>
+  const eligible = (await db.select().from(employees)).filter((e) =>
     eligibleOn(e, run.year, run.month),
   );
-  const rules = await loadRules(financialYearOf(run.year, run.month));
+  // Final pay on hold (e.g. absconding): left out until HR clears the hold.
+  const held = eligible.filter((e) => e.holdFinalPay);
+  const staff = eligible.filter((e) => !e.holdFinalPay);
+  const rules = await loadRules(financialYearOf(run.year, run.month), { year: run.year, month: run.month });
   const fromAttendance = opts.fromAttendance ? await monthSummaries(staff, run.year, run.month) : null;
   const fy = financialYearOf(run.year, run.month);
   const decls = new Map((await db.select().from(schema.taxDeclarations).where(eq(schema.taxDeclarations.fyStart, fy)))
@@ -104,6 +108,23 @@ export async function calculateRun(
 
   const errors: string[] = [];
   const warnings: string[] = [];
+  for (const e of held) {
+    warnings.push(`${e.empCode} ${e.name}: final pay is on hold, so no payslip was made. Clear the hold on their profile to include them.`);
+  }
+  // Professional Tax rates in Settings are Karnataka's; flag staff in offices elsewhere.
+  const officeList = await db.select().from(schema.offices);
+  const stateOf = new Map(officeList.map((o) => [o.id, o.state?.trim() || null]));
+  const otherState = staff.filter((e) => e.ptApplicable && e.officeId && stateOf.get(e.officeId) && !/karnataka/i.test(stateOf.get(e.officeId)!));
+  if (otherState.length) {
+    warnings.push(`${otherState.length} employee(s) work in offices outside Karnataka (${[...new Set(otherState.map((e) => stateOf.get(e.officeId!)))].join(", ")}) but Professional Tax uses the Karnataka rates. Check their PT with your CA, or turn PT off on their Salary tab.`);
+  }
+  const settingsRow = await db.query.statutorySettings.findFirst();
+  if (settingsRow?.pfNewCeilingFrom && settingsRow.pfWageCeiling && settingsRow.pfNewWageCeiling) {
+    const [fy, fm] = settingsRow.pfNewCeilingFrom.split("-").map(Number);
+    if (fy === run.year && fm === run.month && !settingsRow.pfNewCeilingFrom.endsWith("-01")) {
+      warnings.push(`The PF wage ceiling changes partway through this month (from ${settingsRow.pfNewCeilingFrom}). Payroll uses the new ceiling of ₹${pfCeilingFor({ pfWageCeiling: settingsRow.pfWageCeiling, pfNewWageCeiling: settingsRow.pfNewWageCeiling, pfNewCeilingFrom: settingsRow.pfNewCeilingFrom }, run.year, run.month).toLocaleString("en-IN")} for the whole month. Confirm this with your CA.`);
+    }
+  }
   await db.transaction(async (tx) => {
     await tx.delete(payslips).where(eq(payslips.runId, runId));
     for (const e of staff) {
@@ -123,6 +144,8 @@ export async function calculateRun(
             payrollStatus: e.payrollStatus,
             basic: e.basic,
             hra: e.hra,
+            medical: e.medical,
+            conveyance: e.conveyance,
             special: e.special,
             pfApplicable: e.pfApplicable,
             esiMode: e.esiMode,
@@ -155,6 +178,8 @@ export async function calculateRun(
           paidDays: c.paidDays,
           basic: c.basic,
           hra: c.hra,
+          medical: c.medical,
+          conveyance: c.conveyance,
           special: c.special,
           incentive: c.incentive,
           reimbursement: c.reimbursement,

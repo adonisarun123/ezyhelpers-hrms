@@ -3,7 +3,8 @@ import { audit, changes } from "@/lib/audit";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { EmployeeSchema, SECTIONS, type Section } from "@/lib/employee-schema";
+import { EXIT_REASONS, EmployeeSchema, SECTIONS, type ExitReason, type Section } from "@/lib/employee-schema";
+import { isIsoDate } from "@/lib/dates";
 import { db, schema } from "@/db";
 import { hashPassword, requirePermission } from "@/lib/auth";
 
@@ -23,6 +24,11 @@ function raw(fd: FormData): Record<string, unknown> {
     dateOfJoining: get("dateOfJoining"),
     dateOfExit: get("dateOfExit"),
     dateOfBirth: get("dateOfBirth"),
+    officeId: get("officeId") || null,
+    employmentType: get("employmentType") || "permanent",
+    probationEndDate: get("employmentType") === "probation" ? get("probationEndDate") : "",
+    workMode: get("workMode") || "office",
+    reportingManagerId: get("reportingManagerId") || null,
     gender: get("gender") || null,
     fatherOrSpouseName: get("fatherOrSpouseName"),
     address: get("address"),
@@ -36,6 +42,8 @@ function raw(fd: FormData): Record<string, unknown> {
     bankIfsc: upper("bankIfsc"),
     basic: get("basic") || 0,
     hra: get("hra") || 0,
+    medical: get("medical") || 0,
+    conveyance: get("conveyance") || 0,
     special: get("special") || 0,
     pfApplicable: fd.get("pfApplicable") === "on",
     esiMode: get("esiMode") || "auto",
@@ -121,7 +129,7 @@ export async function setPortalAccess(id: number, fd: FormData) {
 }
 
 const SECTION_SAVED: Record<Section, string> = {
-  job: "Job details saved", personal: "Personal details saved", salary: "Salary saved", bank: "Bank and ID numbers saved",
+  job: "Job details saved", work: "Work details saved", personal: "Personal details saved", salary: "Salary saved", bank: "Bank and ID numbers saved",
 };
 
 /** Saves one tab of the employee profile; other fields stay as they are. */
@@ -135,6 +143,8 @@ export async function updateEmployeeSection(id: number, section: Section, fd: Fo
   for (const k of SECTIONS[section]) merged[k] = incoming[k];
   const r = EmployeeSchema.safeParse(merged);
   if (!r.success) fail(path, r.error.issues[0].message);
+  if (r.data.reportingManagerId === id) fail(path, "Someone can't report to themselves.");
+  if (r.data.employmentType !== "probation") r.data.probationEndDate = null;
   try {
     await db.update(schema.employees).set({ ...r.data, updatedAt: new Date() }).where(eq(schema.employees.id, id));
     const diff = changes(current, r.data, ["bankAccount", "pan", "uan", "esiNumber"]);
@@ -145,4 +155,58 @@ export async function updateEmployeeSection(id: number, section: Section, fd: Fo
   }
   revalidatePath("/employees");
   redirect(`${path}&ok=${encodeURIComponent(SECTION_SAVED[section])}`);
+}
+
+/** Records that someone has left: reason, last working day, notes; turns off their login. */
+export async function recordExit(id: number, fd: FormData) {
+  const session = await requirePermission("employees");
+  const path = `/employees/${id}/exit`;
+  const e = await db.query.employees.findFirst({ where: eq(schema.employees.id, id) });
+  if (!e) fail("/employees", "Employee not found.");
+  const reason = String(fd.get("exitReason") ?? "");
+  const lastDay = String(fd.get("dateOfExit") ?? "");
+  const note = String(fd.get("exitNote") ?? "").trim() || null;
+  if (!(reason in EXIT_REASONS)) fail(path, "Pick why they are leaving.");
+  if (!isIsoDate(lastDay)) fail(path, "Enter their last working day.");
+  if (e.dateOfJoining && lastDay < e.dateOfJoining) fail(path, "The last working day is before their date of joining.");
+  if (reason === "other" && !note) fail(path, "Add a short note saying why they left.");
+  const holdFinalPay = fd.get("holdFinalPay") === "on";
+  await db.update(schema.employees).set({
+    status: "exited", dateOfExit: lastDay, exitReason: reason, exitNote: note, holdFinalPay,
+    exitRecordedBy: session.name || session.email, exitRecordedAt: new Date(), updatedAt: new Date(),
+  }).where(eq(schema.employees.id, id));
+  // People who report to them now report to nobody until HR picks someone.
+  await db.update(schema.employees).set({ reportingManagerId: null }).where(eq(schema.employees.reportingManagerId, id));
+  if (fd.get("disableLogin") === "on") {
+    await db.update(schema.users).set({ active: false }).where(eq(schema.users.employeeId, id));
+  }
+  await audit("exit", "employee", e.empCode, `Recorded exit of ${e.name}: ${EXIT_REASONS[reason as ExitReason]}, last day ${lastDay}`,
+    { reason, lastDay, note, holdFinalPay });
+  revalidatePath("/employees");
+  revalidatePath("/");
+  redirect(`/employees/${id}?ok=${encodeURIComponent(`${e.name} is marked as left`)}`);
+}
+
+/** Puts a person who left back on the active list (rejoined, or the exit was a mistake). */
+export async function undoExit(id: number) {
+  await requirePermission("employees");
+  const e = await db.query.employees.findFirst({ where: eq(schema.employees.id, id) });
+  if (!e) fail("/employees", "Employee not found.");
+  await db.update(schema.employees).set({
+    status: "active", dateOfExit: null, exitReason: null, exitNote: null, holdFinalPay: false,
+    exitRecordedBy: null, exitRecordedAt: null, updatedAt: new Date(),
+  }).where(eq(schema.employees.id, id));
+  await audit("update", "employee", e.empCode, `Moved ${e.name} back to working here`, { previousReason: e.exitReason, previousLastDay: e.dateOfExit });
+  revalidatePath("/employees");
+  redirect(`/employees/${id}?ok=${encodeURIComponent(`${e.name} is back on the active list. Turn their login on again under Login if needed.`)}`);
+}
+
+/** Releases (or holds) the final salary of someone who has left. */
+export async function setFinalPayHold(id: number, hold: boolean) {
+  await requirePermission("payroll");
+  const e = await db.query.employees.findFirst({ where: eq(schema.employees.id, id) });
+  if (!e) fail("/employees", "Employee not found.");
+  await db.update(schema.employees).set({ holdFinalPay: hold, updatedAt: new Date() }).where(eq(schema.employees.id, id));
+  await audit("update", "employee", e.empCode, `${hold ? "Held" : "Released"} final pay of ${e.name}`);
+  redirect(`/employees/${id}?ok=${encodeURIComponent(hold ? "Final pay is on hold" : "Final pay released; it will be in the next payroll you calculate")}`);
 }

@@ -13,6 +13,9 @@ export type SalaryInput = {
   /** Full monthly amounts before loss of pay. */
   basic: number;
   hra: number;
+  /** Medical and conveyance allowances: fully taxable, outside PF wages. Optional for older callers. */
+  medical?: number;
+  conveyance?: number;
   special: number;
   pfApplicable: boolean;
   /** When true (default), PF is on wages capped at the ceiling. */
@@ -97,6 +100,8 @@ export type PayslipCalc = {
   paidDays: number;
   basic: number;
   hra: number;
+  medical: number;
+  conveyance: number;
   special: number;
   incentive: number;
   reimbursement: number;
@@ -248,14 +253,16 @@ export function computePayslip(
 
   const basic = rupee(salary.basic * factor);
   const hra = rupee(salary.hra * factor);
+  const medical = rupee((salary.medical ?? 0) * factor);
+  const conveyance = rupee((salary.conveyance ?? 0) * factor);
   const special = rupee(salary.special * factor);
   const ex = period.extras ?? {};
   const incentive = Math.max(0, rupee(ex.incentive ?? 0));
   const reimbursement = Math.max(0, rupee(ex.reimbursement ?? 0));
   const recovery = Math.max(0, rupee(ex.recovery ?? 0));
   // VERIFY: incentive counts towards ESI contribution, PT and TDS, but not PF wages.
-  const gross = basic + hra + special + incentive;
-  const fullGross = salary.basic + salary.hra + salary.special;
+  const gross = basic + hra + medical + conveyance + special + incentive;
+  const fullGross = monthlyGross(salary);
 
   // Provident Fund
   let pfWage = 0, epsWage = 0, edliWage = 0;
@@ -325,6 +332,8 @@ export function computePayslip(
     paidDays,
     basic,
     hra,
+    medical,
+    conveyance,
     special,
     incentive,
     reimbursement,
@@ -351,9 +360,28 @@ export function computePayslip(
   };
 }
 
-/** Splits a monthly gross into Basic 50%, HRA 40% of Basic, rest Special. */
+/** Full monthly gross from the salary parts. */
+export function monthlyGross(s: { basic: number; hra: number; medical?: number; conveyance?: number; special: number }) {
+  return s.basic + s.hra + (s.medical ?? 0) + (s.conveyance ?? 0) + s.special;
+}
+
+/** Fixed allowances used by the standard split (VERIFY with your CA; both are taxable today). */
+export const STANDARD_MEDICAL = 1250;
+export const STANDARD_CONVEYANCE = 1600;
+
+/**
+ * Splits a monthly gross into Basic 50%, HRA 40% of Basic, Medical ₹1,250,
+ * Conveyance ₹1,600 and the rest as Special allowance. Small salaries get
+ * smaller fixed allowances so Special never goes below zero.
+ */
 export function splitGross(gross: number, basicPct = 0.5, hraPctOfBasic = 0.4) {
-  const basic = rupee(gross * basicPct);
+  const g = Math.max(0, rupee(gross));
+  const basic = rupee(g * basicPct);
   const hra = rupee(basic * hraPctOfBasic);
-  return { basic, hra, special: gross - basic - hra };
+  let left = g - basic - hra;
+  const conveyance = Math.min(STANDARD_CONVEYANCE, left);
+  left -= conveyance;
+  const medical = Math.min(STANDARD_MEDICAL, left);
+  left -= medical;
+  return { basic, hra, medical, conveyance, special: left };
 }

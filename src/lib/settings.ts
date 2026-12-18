@@ -2,7 +2,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { StatutorySettings } from "@/db/schema";
-import type { StatutoryRules, TaxYearRules } from "./payroll/rules";
+import { pfCeilingFor, type StatutoryRules, type TaxYearRules } from "./payroll/rules";
 
 export async function getStatutorySettings(): Promise<StatutorySettings> {
   const row = await db.query.statutorySettings.findFirst({ where: eq(schema.statutorySettings.id, 1) });
@@ -49,8 +49,11 @@ export async function getTaxYear(fyStart: number): Promise<TaxYearRules | null> 
   };
 }
 
-/** Rules for payroll in a financial year; throws a readable error if any rate is missing. */
-export async function loadRules(fyStart: number): Promise<StatutoryRules> {
+/**
+ * Rules for payroll in a financial year; throws a readable error if any rate is missing.
+ * Pass the payroll month so the PF wage ceiling in force that month is used.
+ */
+export async function loadRules(fyStart: number, period?: { year: number; month: number }): Promise<StatutoryRules> {
   const s = await getStatutorySettings();
   const missing = missingRates(s);
   if (missing.length) {
@@ -62,7 +65,9 @@ export async function loadRules(fyStart: number): Promise<StatutoryRules> {
       employeeRate: pct(s.pfEmployeePct),
       employerRate: pct(s.pfEmployerPct),
       epsRate: pct(s.pfEpsPct),
-      wageCeiling: s.pfWageCeiling!,
+      wageCeiling: period
+        ? pfCeilingFor({ pfWageCeiling: s.pfWageCeiling!, pfNewWageCeiling: s.pfNewWageCeiling, pfNewCeilingFrom: s.pfNewCeilingFrom }, period.year, period.month)
+        : s.pfWageCeiling!,
       edliRate: pct(s.pfEdliPct),
       adminRate: pct(s.pfAdminPct),
       epsAgeLimit: s.pfEpsAgeLimit!,
