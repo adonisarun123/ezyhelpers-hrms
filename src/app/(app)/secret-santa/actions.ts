@@ -116,9 +116,10 @@ export async function markSent(id: number, pid: number) {
 
 export async function newLink(id: number, pid: number) {
   await requirePermission("santa");
-  await db.update(P).set({ linkKey: newLinkKey(), linkSentAt: null }).where(and(eq(P.id, pid), eq(P.eventId, id)));
-  await audit("update", "santa_participant", pid, "Made a new Secret Santa link (old one stops working)");
-  done(page(id), "New link made. The old link no longer works; send the new one.");
+  await db.update(P).set({ linkKey: newLinkKey(), linkSentAt: null, claimedAt: null, pinHash: null, pinFails: 0 })
+    .where(and(eq(P.id, pid), eq(P.eventId, id)));
+  await audit("update", "santa_participant", pid, "Reset a Secret Santa link and PIN (old link stops working)");
+  done(page(id), "Reset done. Their old personal link stops working and their name is free to pick again on the group link (before the draw). After the draw, send them their new personal link.");
 }
 
 /** Before the draw: take them off the list. After: take them out of the draw safely. */

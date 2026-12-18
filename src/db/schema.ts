@@ -673,6 +673,10 @@ export const santaParticipants = pgTable(
     dietary: text("dietary"),
     deliveryNote: text("delivery_note"),
     wishlistAt: timestamp("wishlist_at", { withTimezone: true }),
+    /** Set when someone picked this name on the shared event link and chose a PIN. */
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    pinHash: text("pin_hash"),
+    pinFails: integer("pin_fails").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("santa_participants_event_employee").on(t.eventId, t.employeeId), index("santa_participants_event").on(t.eventId)],

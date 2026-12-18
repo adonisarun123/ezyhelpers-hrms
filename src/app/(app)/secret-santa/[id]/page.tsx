@@ -11,8 +11,8 @@ import { requirePermission } from "@/lib/auth";
 import { phoneKey } from "@/lib/hiring/keys";
 import { whatsappLink } from "@/lib/hiring/reminders";
 import { MIN_PEOPLE } from "@/lib/santa/draw";
-import { linkBase, linkToken, progressByPerson } from "@/lib/santa/service";
-import { FORMATS, inviteMessage, istDateTime, mailtoLink, reminderMessage, RULE_LABELS, rupeeRange, STATUS_INFO } from "@/lib/santa/text";
+import { eventToken, linkBase, linkToken, progressByPerson } from "@/lib/santa/service";
+import { FORMATS, groupMessage, inviteMessage, istDateTime, mailtoLink, reminderMessage, RULE_LABELS, rupeeRange, STATUS_INFO } from "@/lib/santa/text";
 import {
   addExclusion, addLateJoiner, addPeople, deleteEvent, drawNames, markSent, newLink, removeExclusion, removePerson, resetDraw, setEventStatus,
 } from "../actions";
@@ -69,6 +69,7 @@ export default async function SantaEventPage({ params, searchParams }: PageProps
   const c = {
     total: listed.length,
     sent: listed.filter((r) => r.p.linkSentAt).length,
+    claimed: listed.filter((r) => r.p.claimedAt).length,
     joined: listed.filter((r) => r.p.rsvp === "joined").length,
     declined: listed.filter((r) => r.p.rsvp === "declined").length,
     waiting: listed.filter((r) => r.p.rsvp === "pending").length,
@@ -114,7 +115,7 @@ export default async function SantaEventPage({ params, searchParams }: PageProps
     if (e.status === "cancelled") return { title: "This event was cancelled", body: "Links tell people it's cancelled. Reopen it below if that was a mistake." };
     if (e.status === "closed") return { title: "This event is finished", body: "Links show a thank-you note. Delete the event below when you no longer need its data." };
     if (c.total === 0) return { title: "Add the people you want to invite", body: "Pick everyone, an office, a department, or individual people below." };
-    if (!drawn && c.sent < c.total) return { title: `Send ${c.total - c.sent} ${c.total - c.sent === 1 ? "person" : "people"} their private link`, body: "Use the WhatsApp, Email or Copy buttons next to each name. Each link is personal; it lets that person reply and later see who they're buying for." };
+    if (!drawn && c.sent + c.claimed < c.total && c.joined + c.declined === 0) return { title: "Share the group link", body: "Post the group link below in the office WhatsApp group, or send personal links one by one from the list. Never post personal links in a group." };
     if (!drawn) return { title: c.joined >= MIN_PEOPLE ? "Draw names when you're ready" : `Waiting for at least ${MIN_PEOPLE} people to join`, body: `${c.joined} joined, ${c.waiting} haven't replied yet. Only people who joined are in the draw. Drawing stops new replies.` };
     if (late.length) return { title: `${late.length} ${late.length === 1 ? "person wants" : "people want"} to join after the draw`, body: "Use Add to draw next to their name. It fits them in without changing anyone who has already bought a gift." };
     if (c.opened < c.inDraw) return { title: `${c.inDraw - c.opened} ${c.inDraw - c.opened === 1 ? "person hasn't" : "people haven't"} opened their gift tag`, body: "Send them a reminder from the Card not opened list." };
@@ -147,6 +148,24 @@ export default async function SantaEventPage({ params, searchParams }: PageProps
           </form>
         )}
       </section>
+
+      {!ended && c.total > 0 && (() => {
+        const groupLink = `${base}/santa/e/${eventToken(id)}`;
+        const gm = groupMessage({ event: e.name, budget: rupeeRange(e.budgetMin, e.budgetMax), link: groupLink, company: COMPANY,
+          deadline: e.rsvpDeadline ? istDateTime(e.rsvpDeadline) : undefined, exchange: e.exchangeAt ? istDateTime(e.exchangeAt) : undefined });
+        return (
+          <section className="card p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 max-w-2xl">
+                <h2 className="font-semibold text-slate-900">One link for the office WhatsApp group</h2>
+                <p className="text-sm text-slate-600">Everyone opens the same link, taps their own name and sets a 4-digit PIN. Names can only be picked before the draw. {c.claimed} of {c.total} have picked their name.</p>
+                <p className="mt-2 truncate font-mono text-xs text-slate-500">{groupLink}</p>
+              </div>
+              <SendLink text={gm} whatsapp={`https://wa.me/?text=${encodeURIComponent(gm)}`} mail={null} copyLabel="Copy group message" />
+            </div>
+          </section>
+        );
+      })()}
 
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {(drawn || ended) && c.inDraw > 0 ? (
@@ -191,6 +210,7 @@ export default async function SantaEventPage({ params, searchParams }: PageProps
                       <td>
                         <span className={`badge ${REPLY[r.p.rsvp]?.tone ?? ""}`}>{REPLY[r.p.rsvp]?.label ?? r.p.rsvp}</span>
                         {r.p.rsvp === "joined" && (r.p.wishlist.length > 0 || r.p.likes) && <div className="mt-1 text-xs text-slate-500">Wishlist added</div>}
+                        {r.p.claimedAt && <div className="mt-1 text-xs text-slate-500">Picked their name{r.p.pinFails >= 5 ? " · PIN locked" : ""}</div>}
                       </td>
                       {(drawn || ended) && (
                         <td className="text-xs text-slate-600">
@@ -221,7 +241,7 @@ export default async function SantaEventPage({ params, searchParams }: PageProps
                             <summary className="cursor-pointer list-none rounded-md px-2 py-1 text-sm text-slate-500 hover:bg-slate-100">More</summary>
                             <div className="absolute right-0 z-10 mt-1 w-64 space-y-3 rounded-lg border border-slate-200 bg-white p-3 text-left shadow-lg">
                               <form action={newLink.bind(null, id, r.p.id)}>
-                                <SubmitButton className="btn-secondary w-full !py-1 text-xs" confirm={`Make a new link for ${r.p.name}? The old link stops working.`}>New link (old one stops)</SubmitButton>
+                                <SubmitButton className="btn-secondary w-full !py-1 text-xs" confirm={`Reset ${r.p.name}'s link and PIN? Their old link stops working and their name can be picked again on the group link.`}>Reset link and PIN</SubmitButton>
                               </form>
                               <form action={removePerson.bind(null, id, r.p.id)} className="space-y-2">
                                 {pr && <label className="flex gap-2 text-xs text-slate-600"><input type="checkbox" name="force" className="accent-red-600" /> Even if their Santa already bought a gift</label>}

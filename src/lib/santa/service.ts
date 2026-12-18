@@ -42,6 +42,28 @@ export async function fromToken(token: string): Promise<{ p: SantaParticipant; e
   return row;
 }
 
+// ---- Shared event link (one link for a WhatsApp group) ---------------------
+// People pick their own name and set a PIN. Names can only be claimed before
+// the draw; afterwards the PIN (or HR's personal link) is the way back in.
+
+export function eventToken(id: number) {
+  const sig = createHmac("sha256", secret()).update(`santa-event:${id}`).digest("base64url").slice(0, 24);
+  return `${id.toString(36)}.${sig}`;
+}
+
+export async function eventFromToken(token: string): Promise<SantaEvent | null> {
+  const m = /^([0-9a-z]{1,10})\.([A-Za-z0-9_-]{24})$/.exec(token ?? "");
+  if (!m) return null;
+  const id = parseInt(m[1], 36);
+  const want = Buffer.from(eventToken(id).split(".")[1]);
+  const got = Buffer.from(m[2]);
+  if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
+  return (await db.query.santaEvents.findFirst({ where: eq(E.id, id) })) ?? null;
+}
+
+/** Cookie that remembers who picked a name on this phone, holding their personal link token. */
+export const deviceCookie = (eventId: number) => `santa_${eventId}`;
+
 /** Start of personal links: APP_URL, else the production domain on production, else this request's host. */
 export async function linkBase() {
   if (process.env.APP_URL) return process.env.APP_URL.replace(/\/$/, "");

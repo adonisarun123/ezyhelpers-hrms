@@ -115,6 +115,23 @@ export function reminderMessage(m: Msg & { kind: "rsvp" | "drawn" | "unopened" |
   return [`Hi ${first},`, "", line, "", "Your private link:", m.link, "", `${m.company} HR`].join("\n");
 }
 
+/** One message for the office WhatsApp group with the shared link. */
+export function groupMessage(m: { event: string; budget: string; link: string; deadline?: string; exchange?: string; company: string }) {
+  return [
+    `🎁 ${m.event}: our Secret Santa is here!`,
+    "",
+    `Budget: ${m.budget}${m.exchange ? ` · Exchange: ${m.exchange}` : ""}`,
+    "",
+    "1. Open the link and tap YOUR OWN name",
+    "2. Choose a 4-digit PIN (you'll need it to come back)",
+    `3. Say if you're joining${m.deadline ? ` by ${m.deadline}` : ""} and add a few gift ideas`,
+    "",
+    m.link,
+    "",
+    `${m.company} HR`,
+  ].join("\n");
+}
+
 /** Mail link with subject and body filled in. */
 export function mailtoLink(email: string, subject: string, body: string) {
   return `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
