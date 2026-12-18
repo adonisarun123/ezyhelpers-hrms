@@ -4,14 +4,21 @@ import { Flash } from "@/components/flash";
 import { requirePermission } from "@/lib/auth";
 import { WEEKDAYS, weekday } from "@/lib/dates";
 import { getStatutorySettings } from "@/lib/settings";
-import { addHoliday, deleteHoliday, saveWeeklyOff } from "../actions";
+import { addHoliday, deleteHoliday, deleteOfficeHoliday, saveWeeklyOff } from "../actions";
 import { SettingsNav } from "../nav";
 
 export default async function Holidays({ searchParams }: PageProps<"/settings/holidays">) {
   await requirePermission("settings");
   const { error, ok } = await searchParams;
   const s = await getStatutorySettings();
-  const list = await db.select().from(schema.holidays).orderBy(asc(schema.holidays.date));
+  const all = await db.select().from(schema.holidays).orderBy(asc(schema.holidays.date));
+  const offices = await db.select().from(schema.offices).orderBy(asc(schema.offices.name));
+  const officeName = new Map(offices.map((o) => [o.id, o.name]));
+  const officeList = await db.select().from(schema.officeHolidays).orderBy(asc(schema.officeHolidays.date));
+  const list = [
+    ...all.map((h) => ({ key: `c${h.id}`, id: h.id, date: h.date, name: h.name, office: null as string | null })),
+    ...officeList.map((h) => ({ key: `o${h.id}`, id: h.id, date: h.date, name: h.name, office: officeName.get(h.officeId) ?? "Office" })),
+  ].sort((a, b) => a.date.localeCompare(b.date));
   return (
     <div className="space-y-6">
       <SettingsNav active="/settings/holidays" />
@@ -41,21 +48,31 @@ export default async function Holidays({ searchParams }: PageProps<"/settings/ho
             <label className="label" htmlFor="name">Name</label>
             <input className="input" id="name" name="name" required placeholder="e.g. Kannada Rajyotsava" />
           </div>
+          {offices.length > 0 && (
+            <div>
+              <label className="label" htmlFor="officeId">For</label>
+              <select className="input" id="officeId" name="officeId" defaultValue="">
+                <option value="">Every office</option>
+                {offices.map((o) => <option key={o.id} value={o.id}>{o.name} only</option>)}
+              </select>
+            </div>
+          )}
           <button className="btn" type="submit">Add holiday</button>
         </form>
         {list.length === 0 ? (
           <p className="text-sm text-slate-500">No holidays added yet.</p>
         ) : (
           <table className="table">
-            <thead><tr><th>Date</th><th>Day</th><th>Name</th><th></th></tr></thead>
+            <thead><tr><th>Date</th><th>Day</th><th>Name</th><th>Applies to</th><th></th></tr></thead>
             <tbody>
               {list.map((h) => (
-                <tr key={h.id}>
-                  <td>{h.date}</td>
+                <tr key={h.key}>
+                  <td className="tabular-nums">{new Date(`${h.date}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</td>
                   <td>{WEEKDAYS[weekday(h.date)]}</td>
                   <td>{h.name}</td>
+                  <td className="text-slate-600">{h.office ?? "Every office"}</td>
                   <td className="text-right">
-                    <form action={deleteHoliday.bind(null, h.id)}><button className="text-sm text-red-700 hover:underline" type="submit">Remove</button></form>
+                    <form action={h.office ? deleteOfficeHoliday.bind(null, h.id) : deleteHoliday.bind(null, h.id)}><button className="text-sm text-red-700 hover:underline" type="submit">Remove</button></form>
                   </td>
                 </tr>
               ))}

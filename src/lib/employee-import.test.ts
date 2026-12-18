@@ -8,7 +8,7 @@ describe("employee import", () => {
     expect(rows[0].error).toBeUndefined();
     expect(rows[0].data).toMatchObject({
       empCode: "EH001", category: "office_staff", payrollStatus: "on_payroll",
-      basic: 15000, hra: 6000, special: 9000, dateOfJoining: "2025-04-01", pan: "ABCDE1234F",
+      basic: 15000, hra: 6000, medical: 1250, conveyance: 1600, special: 6150, dateOfJoining: "2025-04-01", pan: "ABCDE1234F",
       gender: "female", bankName: "HDFC Bank", fatherOrSpouseName: "Ramesh Sharma",
     });
   });

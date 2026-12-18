@@ -1,4 +1,5 @@
 import type { Employee } from "@/db/schema";
+import { EMPLOYMENT_TYPES, WORK_MODES } from "@/lib/employee-schema";
 import { SalaryFields } from "./salary-fields";
 import { SubmitButton } from "@/components/submit-button";
 
@@ -59,9 +60,29 @@ export function JobFields({ e }: { e: E }) {
       <Select name="payrollStatus" label="Payroll" defaultValue={e?.payrollStatus ?? "on_payroll"}
         options={[["on_payroll", "On payroll (gets salary slips)"], ["off_payroll", "Not on payroll (no salary slips)"]]} />
       <Field name="dateOfJoining" label="Date of joining" type="date" defaultValue={e?.dateOfJoining} />
-      <Select name="status" label="Status" defaultValue={e?.status ?? "active"}
-        options={[["active", "Working here"], ["exited", "Has left"]]} />
-      <Field name="dateOfExit" label="Last working day" type="date" defaultValue={e?.dateOfExit} hint="Only if they have left" />
+      {e?.status === "exited" && (
+        <Field name="dateOfExit" label="Last working day" type="date" defaultValue={e?.dateOfExit} />
+      )}
+    </div>
+  );
+}
+
+export type Choice = { id: number; label: string };
+
+/** Office, employment type, work mode and reporting manager. */
+export function WorkFields({ e, offices, managers }: { e: E; offices: Choice[]; managers: Choice[] }) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-3">
+      <Select name="employmentType" label="Employment type" defaultValue={e?.employmentType ?? "permanent"}
+        options={Object.entries(EMPLOYMENT_TYPES)} />
+      <Field name="probationEndDate" label="Probation ends on" type="date" defaultValue={e?.probationEndDate}
+        hint="Only for staff on probation" />
+      <Select name="workMode" label="Where they work" defaultValue={e?.workMode ?? "office"}
+        options={Object.entries(WORK_MODES)} />
+      <Select name="officeId" label="Office" defaultValue={e?.officeId ? String(e.officeId) : ""}
+        options={[["", offices.length ? "Not set" : "No offices yet (add them in Settings)"], ...offices.map((o) => [String(o.id), o.label] as [string, string])]} />
+      <Select name="reportingManagerId" label="Reports to" defaultValue={e?.reportingManagerId ? String(e.reportingManagerId) : ""}
+        options={[["", "Nobody set"], ...managers.filter((m) => m.id !== e?.id).map((m) => [String(m.id), m.label] as [string, string])]} />
     </div>
   );
 }
@@ -105,7 +126,7 @@ export function BankFields({ e }: { e: E }) {
 export function SalarySection({ e }: { e: E }) {
   return (
     <div className="space-y-4">
-      <SalaryFields basic={e?.basic ?? 0} hra={e?.hra ?? 0} special={e?.special ?? 0} />
+      <SalaryFields basic={e?.basic ?? 0} hra={e?.hra ?? 0} medical={e?.medical ?? 0} conveyance={e?.conveyance ?? 0} special={e?.special ?? 0} />
       <details className="rounded-lg border border-slate-200 p-4">
         <summary className="cursor-pointer text-sm font-medium text-slate-700">
           Deductions: PF, ESI, professional tax, income tax <span className="font-normal text-slate-500">(usually leave as is)</span>
@@ -150,13 +171,16 @@ function Card({ title, subtitle, children }: { title: string; subtitle?: string;
 
 /** Full form used when adding a new employee. */
 export function EmployeeForm({
-  employee, action, submitLabel,
-}: { employee?: Employee; action: (fd: FormData) => Promise<void>; submitLabel: string }) {
+  employee, action, submitLabel, offices, managers,
+}: { employee?: Employee; action: (fd: FormData) => Promise<void>; submitLabel: string; offices: Choice[]; managers: Choice[] }) {
   const e = employee;
   return (
     <form action={action} className="space-y-6">
       <Card title="Job" subtitle="Fields marked * are required. Everything else can be added later.">
         <JobFields e={e} />
+      </Card>
+      <Card title="Work status" subtitle="Employment type, where they work and who they report to.">
+        <WorkFields e={e} offices={offices} managers={managers} />
       </Card>
       <Card title="Salary" subtitle="Only used for staff on payroll."><SalarySection e={e} /></Card>
       <Card title="Bank and ID numbers" subtitle="Needed for salary transfer and the PF / ESI files. Leave blank if you don't have them yet.">

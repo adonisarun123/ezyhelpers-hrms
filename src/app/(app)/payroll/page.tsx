@@ -39,7 +39,8 @@ export default async function Payroll({ searchParams }: PageProps<"/payroll">) {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Payroll" subtitle="Pay your staff in three steps: enter this month's changes, check, finalize. Only staff on payroll get payslips." />
+      <PageHeader title="Payroll" subtitle="Pay your staff in three steps: enter this month's changes, check, finalize. Only staff on payroll get payslips."
+        actions={<Link href="/payroll/payslip-maker" className="btn-secondary">Make a one-off payslip</Link>} />
       <Flash error={error} ok={ok} />
       {openDraft && (
         <Link href={`/payroll/${openDraft.id}`} className="card flex items-center justify-between gap-4 border-amber-200 bg-amber-50 p-5 hover:bg-amber-100/60">

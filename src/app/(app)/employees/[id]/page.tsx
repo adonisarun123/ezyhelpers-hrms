@@ -1,22 +1,28 @@
 import { cleanRoles, roleLabels } from "@/lib/permissions";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Employee } from "@/db/schema";
 import { Flash } from "@/components/flash";
-import { BankFields, JobFields, PersonalFields, SalarySection } from "@/components/employee-form";
+import { BankFields, JobFields, PersonalFields, SalarySection, WorkFields } from "@/components/employee-form";
+import { AttendanceRibbon, MonthNumbers } from "@/components/attendance-ribbon";
+import { personHistory, personMonth } from "@/lib/attendance";
+import { managerChoices, officeChoices } from "@/lib/people";
+import { monthlyGross } from "@/lib/payroll/engine";
+import { todayIst } from "@/lib/dates";
+import { EMPLOYMENT_TYPES, EXIT_REASONS, WORK_MODES, type ExitReason } from "@/lib/employee-schema";
 import { SubmitButton } from "@/components/submit-button";
-import { AlertIcon, CheckIcon, ChevronLeft } from "@/components/icons";
+import { AlertIcon, ChevronLeft } from "@/components/icons";
 import { requirePermission } from "@/lib/auth";
 import { getStatutorySettings } from "@/lib/settings";
 import { missingDetails, type MissingItem } from "@/lib/profile";
 import type { Section } from "@/lib/employee-schema";
 import { categoryLabel, periodLabel, rupees } from "@/lib/format";
-import { setPortalAccess, updateEmployeeSection } from "../actions";
+import { setFinalPayHold, setPortalAccess, undoExit, updateEmployeeSection } from "../actions";
 
 const TABS = [
-  ["overview", "Overview"], ["salary", "Salary"], ["bank", "Bank and IDs"], ["personal", "Personal"],
+  ["overview", "Overview"], ["work", "Work status"], ["salary", "Salary"], ["bank", "Bank and IDs"], ["personal", "Personal"],
   ["job", "Job"], ["payslips", "Payslips"], ["login", "Login"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
@@ -84,7 +90,31 @@ export default async function EmployeeProfile({ params, searchParams }: PageProp
     getStatutorySettings(),
   ]);
   const missing = missingDetails(e, settings.esiWageLimit ?? undefined);
-  const gross = e.basic + e.hra + e.special;
+  const gross = monthlyGross(e);
+  const today = todayIst();
+  const [office, manager, reports, offices, managers] = await Promise.all([
+    e.officeId ? db.query.offices.findFirst({ where: eq(schema.offices.id, e.officeId) }) : null,
+    e.reportingManagerId ? db.query.employees.findFirst({ where: eq(schema.employees.id, e.reportingManagerId) }) : null,
+    db.select({ id: schema.employees.id, name: schema.employees.name }).from(schema.employees)
+      .where(and(eq(schema.employees.reportingManagerId, id), eq(schema.employees.status, "active"))),
+    tab === "work" ? officeChoices() : [],
+    tab === "work" ? managerChoices() : [],
+  ]);
+  // Month shown on the attendance strip: ?m=YYYY-MM, default this month.
+  const mParam = one(sp.m);
+  const [vy, vm] = mParam && /^\d{4}-\d{2}$/.test(mParam) ? mParam.split("-").map(Number) : today.split("-").map(Number);
+  const shiftMonth = (n: number) => { const d = new Date(Date.UTC(vy, vm - 1 + n, 1)); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`; };
+  const viewKey = `${vy}-${String(vm).padStart(2, "0")}`;
+  const overview = tab === "overview";
+  const month = overview ? await personMonth(e, vy, vm, today) : null;
+  const history = overview ? await personHistory(e, today, 6) : [];
+  const pay = overview && history.length ? new Map((await db
+    .select({ net: schema.payslips.net, year: schema.payrollRuns.year, month: schema.payrollRuns.month })
+    .from(schema.payslips).innerJoin(schema.payrollRuns, eq(schema.payslips.runId, schema.payrollRuns.id))
+    .where(eq(schema.payslips.employeeId, id))).map((p) => [`${p.year}-${p.month}`, p.net])) : new Map<string, number>();
+  const typeLabel = EMPLOYMENT_TYPES[e.employmentType as keyof typeof EMPLOYMENT_TYPES] ?? e.employmentType;
+  const modeLabel = WORK_MODES[e.workMode as keyof typeof WORK_MODES] ?? e.workMode;
+  const probationDue = e.employmentType === "probation" && e.probationEndDate && e.probationEndDate <= today;
   const onPayroll = e.payrollStatus === "on_payroll";
   const initials = e.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 
@@ -101,30 +131,79 @@ export default async function EmployeeProfile({ params, searchParams }: PageProp
         <ChevronLeft className="h-4 w-4" /> Employees
       </Link>
 
-      <section className="card flex flex-wrap items-center gap-5 p-5">
-        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-brand-100 text-lg font-semibold text-brand-800">{initials}</span>
-        <div className="min-w-0 grow">
-          <h1 className="text-2xl font-semibold tracking-tight">{e.name}</h1>
-          <p className="text-sm text-slate-500">
-            {[e.empCode, e.designation, categoryLabel(e.category)].filter(Boolean).join(" · ")}
-          </p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <span className={`badge ${onPayroll ? "bg-brand-50 text-brand-700" : "bg-slate-100 text-slate-600"}`}>
-              {onPayroll ? "On payroll" : "Not on payroll"}
-            </span>
-            {e.status === "exited" && <span className="badge bg-slate-100 text-slate-600">Has left</span>}
-            {missing.length === 0
-              ? <span className="badge bg-brand-50 text-brand-700"><CheckIcon className="mr-1 h-3.5 w-3.5" />Profile complete</span>
-              : <span className="badge bg-amber-50 text-amber-800"><AlertIcon className="mr-1 h-3.5 w-3.5" />{missing.length} detail{missing.length === 1 ? "" : "s"} missing</span>}
+      <section className="card overflow-hidden">
+        <div className="flex flex-wrap items-start gap-5 p-5">
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-brand-100 text-lg font-semibold text-brand-800">{initials}</span>
+          <div className="min-w-0 grow">
+            <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{e.name}</h1>
+            <p className="text-sm text-slate-500">
+              {[e.designation, e.department, e.empCode].filter(Boolean).join(", ")}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {e.status === "exited"
+                ? <span className="badge bg-slate-800 text-white">Has left</span>
+                : <span className={`badge ${e.employmentType === "probation" ? "bg-amber-50 text-amber-800" : e.employmentType === "intern" ? "bg-violet-50 text-violet-800" : "bg-emerald-50 text-emerald-800"}`}>
+                    {typeLabel}{e.employmentType === "probation" && e.probationEndDate ? ` until ${fmtDate(e.probationEndDate)}` : ""}
+                  </span>}
+              <span className="badge bg-brand-50 text-brand-800">{modeLabel}</span>
+              {office && <span className="badge bg-slate-100 text-slate-700">{office.name}{office.city && !office.name.includes(office.city) ? `, ${office.city}` : ""}</span>}
+              <span className={`badge ${onPayroll ? "bg-slate-100 text-slate-700" : "bg-slate-100 text-slate-500"}`}>{onPayroll ? "On payroll" : "Not on payroll"}</span>
+              {missing.length > 0 && e.status === "active" && <span className="badge bg-amber-50 text-amber-800"><AlertIcon className="mr-1 h-3.5 w-3.5" />{missing.length} detail{missing.length === 1 ? "" : "s"} missing</span>}
+            </div>
+          </div>
+          <div className="flex flex-col items-end gap-3">
+            {onPayroll && (
+              <div className="text-right">
+                <div className="text-xs text-slate-500">Monthly gross</div>
+                <div className="text-xl font-semibold tabular-nums">{gross ? rupees(gross) : <span className="text-amber-700">Not set</span>}</div>
+              </div>
+            )}
+            {e.status === "active" && <Link href={`/employees/${id}/exit`} className="btn-danger px-3! py-1.5!">Mark as left</Link>}
           </div>
         </div>
-        {onPayroll && (
-          <div className="text-right">
-            <div className="text-xs text-slate-500">Monthly gross</div>
-            <div className="text-xl font-semibold">{gross ? rupees(gross) : <span className="text-amber-700">Not set</span>}</div>
-          </div>
-        )}
+        <dl className="grid grid-cols-2 gap-px border-t border-slate-100 bg-slate-100 text-sm sm:grid-cols-4">
+          {([
+            ["Reports to", manager ? <Link key="m" href={`/employees/${manager.id}`} className="text-brand-700 hover:underline">{manager.name}</Link> : null],
+            ["Joined", fmtDate(e.dateOfJoining)],
+            ["Team", reports.length ? `${reports.length} report${reports.length === 1 ? "s" : ""} to them` : null],
+            ["Category", categoryLabel(e.category)],
+          ] as [string, React.ReactNode][]).map(([k, v]) => (
+            <div key={k} className="bg-white px-5 py-3">
+              <dt className="text-xs text-slate-500">{k}</dt>
+              <dd className="mt-0.5 truncate font-medium text-slate-900">{v || <Link href={`/employees/${id}?tab=work`} className="font-normal text-slate-400 hover:text-brand-700">Not set</Link>}</dd>
+            </div>
+          ))}
+        </dl>
       </section>
+
+      {e.status === "exited" && (
+        <section className="rounded-xl border border-slate-300 bg-slate-50 p-5">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <h2 className="font-semibold text-slate-900">
+                Left on {fmtDate(e.dateOfExit) ?? "an unknown date"}{e.exitReason ? `: ${EXIT_REASONS[e.exitReason as ExitReason] ?? e.exitReason}` : ""}
+              </h2>
+              {e.exitNote && <p className="mt-1 max-w-prose text-sm text-slate-700">{e.exitNote}</p>}
+              {e.exitRecordedBy && <p className="mt-1 text-xs text-slate-500">Recorded by {e.exitRecordedBy}{e.exitRecordedAt ? ` on ${e.exitRecordedAt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}` : ""}</p>}
+              {e.holdFinalPay && <p className="mt-2 text-sm font-medium text-red-700">Final salary is on hold and is left out of payroll.</p>}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <form action={setFinalPayHold.bind(null, id, !e.holdFinalPay)}>
+                <SubmitButton className="btn-secondary" pendingText="Saving…">{e.holdFinalPay ? "Release final pay" : "Hold final pay"}</SubmitButton>
+              </form>
+              <form action={undoExit.bind(null, id)}>
+                <SubmitButton className="btn-secondary" pendingText="Saving…">Move back to working here</SubmitButton>
+              </form>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {probationDue && e.status === "active" && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900">
+          Probation ended on {fmtDate(e.probationEndDate)}. <Link className="font-medium underline" href={`/employees/${id}?tab=work`}>Confirm them as permanent or extend it</Link>.
+        </div>
+      )}
 
       <nav className="-mb-2 flex gap-1 overflow-x-auto border-b border-slate-200" aria-label="Profile sections">
         {TABS.map(([k, label]) => {
@@ -143,6 +222,45 @@ export default async function EmployeeProfile({ params, searchParams }: PageProp
 
       {tab === "overview" && (
         <>
+          {month && (
+            <section className="card p-5">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-semibold">Attendance, {periodLabel(vy, vm)}</h2>
+                <div className="flex items-center gap-1 text-sm">
+                  <Link className="rounded-md px-2 py-1 text-slate-600 hover:bg-slate-100" href={`/employees/${id}?m=${shiftMonth(-1)}`} aria-label="Previous month">← {periodLabel(...(shiftMonth(-1).split("-").map(Number) as [number, number])).split(" ")[0]}</Link>
+                  {viewKey !== today.slice(0, 7) && <Link className="rounded-md px-2 py-1 text-brand-700 hover:bg-brand-50" href={`/employees/${id}`}>This month</Link>}
+                  {viewKey < today.slice(0, 7) && <Link className="rounded-md px-2 py-1 text-slate-600 hover:bg-slate-100" href={`/employees/${id}?m=${shiftMonth(1)}`} aria-label="Next month">{periodLabel(...(shiftMonth(1).split("-").map(Number) as [number, number])).split(" ")[0]} →</Link>}
+                </div>
+              </div>
+              <AttendanceRibbon days={month.days} today={today} />
+              <div className="mt-5 border-t border-slate-100 pt-4">
+                {month.summary ? <MonthNumbers s={month.summary} /> : <p className="text-sm text-slate-500">This month hasn&apos;t started yet.</p>}
+                {viewKey === today.slice(0, 7) && <p className="mt-3 text-xs text-slate-500">Counted up to today. Days nobody marked count as present.</p>}
+              </div>
+            </section>
+          )}
+
+          {history.length > 0 && (
+            <section className="card overflow-x-auto">
+              <h2 className="px-5 pt-5 pb-3 font-semibold">Monthly summary</h2>
+              <table className="table">
+                <thead><tr><th>Month</th><th className="text-right">Present</th><th className="text-right">Absent</th><th className="text-right">Leave</th><th className="text-right">Loss of pay</th>{onPayroll && <th className="text-right">Take-home</th>}</tr></thead>
+                <tbody>
+                  {history.map(({ year, month: m, summary: h }) => (
+                    <tr key={`${year}-${m}`}>
+                      <td className="whitespace-nowrap"><Link className="text-brand-700 hover:underline" href={`/employees/${id}?m=${year}-${String(m).padStart(2, "0")}`}>{periodLabel(year, m)}</Link></td>
+                      <td className="text-right tabular-nums">{h.present + h.halfDays * 0.5}</td>
+                      <td className={`text-right tabular-nums ${h.absent ? "font-medium text-red-700" : ""}`}>{h.absent + h.halfDays * 0.5}</td>
+                      <td className="text-right tabular-nums">{h.paidLeave + h.unpaidLeave}</td>
+                      <td className={`text-right tabular-nums ${h.lop ? "font-medium text-red-700" : ""}`}>{h.lop}</td>
+                      {onPayroll && <td className="text-right tabular-nums">{pay.has(`${year}-${m}`) ? rupees(pay.get(`${year}-${m}`)!) : <span className="text-slate-400">No payslip</span>}</td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
+
           {missing.length > 0 && (
             <section className="rounded-xl border border-amber-200 bg-amber-50 p-5">
               <h2 className="font-semibold text-amber-900">Still to fill in</h2>
@@ -161,7 +279,8 @@ export default async function EmployeeProfile({ params, searchParams }: PageProp
             {onPayroll && (
               <SummaryCard id={id} title="Salary" tab="salary" missing={missing} items={[
                 ["Monthly gross", gross ? rupees(gross) : null, "Monthly salary"],
-                ["Basic", gross ? rupees(e.basic) : null], ["HRA", gross ? rupees(e.hra) : null],
+                ["Basic salary", gross ? rupees(e.basic) : null], ["HRA", gross ? rupees(e.hra) : null],
+                ["Medical allowance", gross ? rupees(e.medical) : null], ["Conveyance allowance", gross ? rupees(e.conveyance) : null],
                 ["Special allowance", gross ? rupees(e.special) : null],
                 ["Deductions", [e.pfApplicable && "PF", e.esiMode !== "no" && (e.esiMode === "yes" ? "ESI" : "ESI if eligible"), e.ptApplicable && "PT", e.tdsApplicable && "TDS"].filter(Boolean).join(", ")],
               ]} />
@@ -187,7 +306,7 @@ export default async function EmployeeProfile({ params, searchParams }: PageProp
 
       {tab === "salary" && (
         <SectionForm e={e} section="salary" note={onPayroll
-          ? "Type the monthly gross salary; it is split into Basic, HRA and Special automatically. Changes apply from the next payroll you calculate."
+          ? "Type the monthly gross salary; it is split into Basic, HRA, Medical, Conveyance and Special automatically. Changes apply from the next payroll you calculate."
           : "This person is not on payroll, so salary is not used. Change that on the Job tab if they should get payslips."}>
           <SalarySection e={e} />
         </SectionForm>
@@ -197,11 +316,20 @@ export default async function EmployeeProfile({ params, searchParams }: PageProp
           <BankFields e={e} />
         </SectionForm>
       )}
+      {tab === "work" && (
+        <SectionForm e={e} section="work" note="Employment type, where they work and who they report to. Add offices in Settings, Offices.">
+          <WorkFields e={e} offices={offices} managers={managers} />
+        </SectionForm>
+      )}
       {tab === "personal" && <SectionForm e={e} section="personal"><PersonalFields e={e} /></SectionForm>}
       {tab === "job" && <SectionForm e={e} section="job"><JobFields e={e} /></SectionForm>}
 
       {tab === "payslips" && (
         <section className="card overflow-x-auto">
+          <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3">
+            <p className="text-sm text-slate-500">Payslips from payroll months. Need one for a month outside payroll?</p>
+            <Link href={`/payroll/payslip-maker?employee=${id}`} className="btn-secondary px-3! py-1.5!">Make a payslip</Link>
+          </div>
           {slips.length === 0 ? (
             <p className="p-8 text-center text-sm text-slate-500">No payslips yet.</p>
           ) : (

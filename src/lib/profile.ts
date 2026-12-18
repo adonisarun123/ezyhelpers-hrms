@@ -5,7 +5,7 @@ type ProfileInput = {
   status: "active" | "exited";
   phone: string | null; dateOfJoining: string | null; dateOfBirth: string | null;
   address: string | null; emergencyContactPhone: string | null; fatherOrSpouseName: string | null;
-  basic: number; hra: number; special: number;
+  basic: number; hra: number; special: number; medical?: number; conveyance?: number;
   pfApplicable: boolean; esiMode: "auto" | "yes" | "no";
   pan: string | null; uan: string | null; esiNumber: string | null;
   bankAccount: string | null; bankIfsc: string | null;
@@ -27,7 +27,7 @@ export function missingDetails(e: ProfileInput, esiLimit = ESI_LIMIT): MissingIt
   need(e.address, "personal", "Address", "for records");
   need(e.emergencyContactPhone, "personal", "Emergency contact", "for emergencies");
   if (e.payrollStatus === "on_payroll") {
-    const gross = e.basic + e.hra + e.special;
+    const gross = e.basic + e.hra + (e.medical ?? 0) + (e.conveyance ?? 0) + e.special;
     need(gross > 0, "salary", "Monthly salary", "needed to run payroll");
     need(e.bankAccount, "bank", "Bank account number", "for salary transfer");
     need(e.bankIfsc, "bank", "Bank IFSC", "for salary transfer");

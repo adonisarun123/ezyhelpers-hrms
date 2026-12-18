@@ -59,7 +59,29 @@ export type StatutoryRules = {
   tax: TaxYearRules | null;
 };
 
-/** DRAFT: PF 12% / 12% with EPS 8.33% on wages capped at ₹15,000. */
+/**
+ * DRAFT: the PF wage ceiling went from ₹15,000 to ₹25,000 from 17 Sep 2026
+ * (S.O. 5109(E), as reported; VERIFY with your CA). Employee PF is 12% of
+ * Basic up to the ceiling: at most ₹1,800 before, ₹3,000 after.
+ */
+export const DEFAULT_PF_NEW_CEILING = { wageCeiling: 25000, from: "2026-09-17" };
+
+/**
+ * The PF wage ceiling for a payroll month. A raised ceiling applies to the
+ * whole month in which it starts (the simpler reading for the September 2026
+ * change; some advisers split that month, so VERIFY).
+ */
+export function pfCeilingFor(
+  s: { pfWageCeiling: number; pfNewWageCeiling?: number | null; pfNewCeilingFrom?: string | null },
+  year: number,
+  month: number,
+) {
+  if (!s.pfNewWageCeiling || !s.pfNewCeilingFrom) return s.pfWageCeiling;
+  const lastDay = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+  return s.pfNewCeilingFrom <= lastDay ? s.pfNewWageCeiling : s.pfWageCeiling;
+}
+
+/** DRAFT: PF 12% / 12% with EPS 8.33% on wages capped at ₹15,000 (before the raised ceiling). */
 export const DEFAULT_PF: PfRules = {
   employeeRate: 0.12,
   employerRate: 0.12,

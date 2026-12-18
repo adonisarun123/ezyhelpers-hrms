@@ -46,7 +46,10 @@ async function addPage(doc: PDFDocument, f: Form16, s: StatutorySettings, font: 
   y -= 16;
   const rows: [string, number | null, boolean?][] = w ? [
     ["1. Gross salary: salary as per section 17(1)", w.gross, true],
-    ["     Basic", f.basic], ["     House rent allowance", f.hra], ["     Special allowance", f.special],
+    ["     Basic", f.basic], ["     House rent allowance", f.hra],
+    ...(f.medical ? [["     Medical allowance", f.medical] as [string, number]] : []),
+    ...(f.conveyance ? [["     Conveyance allowance", f.conveyance] as [string, number]] : []),
+    ["     Special allowance", f.special],
     ...(f.incentive ? [["     Bonus / incentive", f.incentive] as [string, number]] : []),
     ...(f.openingGross ? [["     Salary paid before this system (opening balance)", f.openingGross] as [string, number]] : []),
     ["2. Less: allowances exempt under section 10", w.hraExemption, true],

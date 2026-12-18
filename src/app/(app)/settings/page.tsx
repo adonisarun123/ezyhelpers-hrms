@@ -3,7 +3,8 @@ import { asc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Flash } from "@/components/flash";
 import { requirePermission } from "@/lib/auth";
-import { DEFAULT_ESI, DEFAULT_PF, DEFAULT_PT } from "@/lib/payroll/rules";
+import { DEFAULT_ESI, DEFAULT_PF, DEFAULT_PF_NEW_CEILING, DEFAULT_PT, pfCeilingFor } from "@/lib/payroll/rules";
+import { todayIst } from "@/lib/dates";
 import { getStatutorySettings, missingRates } from "@/lib/settings";
 import { fillDraftRates, openTaxYear, saveEmployer, saveRates } from "./actions";
 import { SettingsNav } from "./nav";
@@ -65,10 +66,34 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
             <Num name="pfEmployeePct" label="Employee contribution" value={s.pfEmployeePct} hint={DEFAULT_PF.employeeRate * 100} suffix="%" />
             <Num name="pfEmployerPct" label="Employer contribution (total)" value={s.pfEmployerPct} hint={DEFAULT_PF.employerRate * 100} suffix="%" />
             <Num name="pfEpsPct" label="Of which pension (EPS)" value={s.pfEpsPct} hint={DEFAULT_PF.epsRate * 100} suffix="%" />
-            <Num name="pfWageCeiling" label="Wage ceiling per month" value={s.pfWageCeiling} hint={DEFAULT_PF.wageCeiling} step="1" suffix="₹" />
+            <Num name="pfWageCeiling" label="Wage ceiling per month (before the change)" value={s.pfWageCeiling} hint={DEFAULT_PF.wageCeiling} step="1" suffix="₹" />
             <Num name="pfEdliPct" label="EDLI (employer)" value={s.pfEdliPct} hint={DEFAULT_PF.edliRate * 100} suffix="%" />
             <Num name="pfAdminPct" label="Admin charges (employer)" value={s.pfAdminPct} hint={DEFAULT_PF.adminRate * 100} suffix="%" />
             <Num name="pfEpsAgeLimit" label="EPS stops at age" value={s.pfEpsAgeLimit} hint={DEFAULT_PF.epsAgeLimit} step="1" suffix="yrs" />
+          </div>
+          <div className="rounded-lg border border-brand-100 bg-brand-50/60 p-4">
+            <h3 className="text-sm font-semibold text-slate-900">Raised wage ceiling</h3>
+            <p className="mt-1 max-w-prose text-sm text-slate-600">
+              PF is 12% of Basic up to the ceiling. With ₹15,000 that is at most ₹1,800 a month; with ₹25,000 it is at most ₹3,000.
+              The ceiling was reported raised to ₹25,000 from 17 September 2026. Payroll uses the new ceiling for the whole month it starts in.
+            </p>
+            <div className="mt-3 grid gap-4 sm:grid-cols-3">
+              <Num name="pfNewWageCeiling" label="New wage ceiling per month" value={s.pfNewWageCeiling} hint={DEFAULT_PF_NEW_CEILING.wageCeiling} step="1" suffix="₹" />
+              <div>
+                <label className="label" htmlFor="pfNewCeilingFrom">Starts on</label>
+                <input className="input" id="pfNewCeilingFrom" name="pfNewCeilingFrom" type="date" defaultValue={s.pfNewCeilingFrom ?? ""} />
+                <p className="mt-1 text-xs text-slate-500">Suggested: {DEFAULT_PF_NEW_CEILING.from.split("-").reverse().join("-")}</p>
+              </div>
+              {s.pfWageCeiling !== null && (() => {
+                const [y, m] = todayIst().split("-").map(Number);
+                const now = pfCeilingFor({ pfWageCeiling: s.pfWageCeiling, pfNewWageCeiling: s.pfNewWageCeiling, pfNewCeilingFrom: s.pfNewCeilingFrom }, y, m);
+                return (
+                  <div className="self-end text-sm text-slate-700">
+                    This month: ceiling <strong>₹{now.toLocaleString("en-IN")}</strong>, so PF is at most <strong>₹{Math.round(now * (s.pfEmployeePct ?? 12) / 100).toLocaleString("en-IN")}</strong>.
+                  </div>
+                );
+              })()}
+            </div>
           </div>
         </section>
 

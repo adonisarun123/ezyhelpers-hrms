@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { db, schema } from "@/db";
 import { requirePermission } from "@/lib/auth";
 import { isIsoDate } from "@/lib/dates";
-import { DEFAULT_ESI, DEFAULT_PF, DEFAULT_PT } from "@/lib/payroll/rules";
+import { DEFAULT_ESI, DEFAULT_PF, DEFAULT_PF_NEW_CEILING, DEFAULT_PT } from "@/lib/payroll/rules";
 import { getStatutorySettings } from "@/lib/settings";
 
 const back = (path: string, q: string): never => redirect(`${path}?${q}`);
@@ -33,6 +33,8 @@ export async function saveRates(fd: FormData) {
       pfEmployerPct: pct("pfEmployerPct"),
       pfEpsPct: pct("pfEpsPct"),
       pfWageCeiling: amt("pfWageCeiling"),
+      pfNewWageCeiling: amt("pfNewWageCeiling"),
+      pfNewCeilingFrom: isIsoDate(fd.get("pfNewCeilingFrom")) ? String(fd.get("pfNewCeilingFrom")) : null,
       pfEdliPct: pct("pfEdliPct"),
       pfAdminPct: pct("pfAdminPct"),
       pfEpsAgeLimit: numOrNull(fd, "pfEpsAgeLimit", { min: 1, max: 120, int: true }),
@@ -48,6 +50,9 @@ export async function saveRates(fd: FormData) {
     };
   } catch (e) {
     return back("/settings", `error=${encodeURIComponent((e as Error).message)}`);
+  }
+  if ((values.pfNewWageCeiling === null) !== (values.pfNewCeilingFrom === null)) {
+    return back("/settings", "error=" + encodeURIComponent("Enter both the new PF wage ceiling and the date it starts, or leave both empty."));
   }
   if (values.pfEpsPct !== null && values.pfEmployerPct !== null && values.pfEpsPct > values.pfEmployerPct) {
     return back("/settings", "error=EPS+%25+cannot+be+more+than+the+employer+PF+%25");
@@ -69,6 +74,8 @@ export async function fillDraftRates() {
     pfEmployerPct: pick(s.pfEmployerPct, DEFAULT_PF.employerRate * 100),
     pfEpsPct: pick(s.pfEpsPct, DEFAULT_PF.epsRate * 100),
     pfWageCeiling: pick(s.pfWageCeiling, DEFAULT_PF.wageCeiling),
+    pfNewWageCeiling: pick(s.pfNewWageCeiling, DEFAULT_PF_NEW_CEILING.wageCeiling),
+    pfNewCeilingFrom: pick(s.pfNewCeilingFrom, DEFAULT_PF_NEW_CEILING.from),
     pfEdliPct: pick(s.pfEdliPct, DEFAULT_PF.edliRate * 100),
     pfAdminPct: pick(s.pfAdminPct, DEFAULT_PF.adminRate * 100),
     pfEpsAgeLimit: pick(s.pfEpsAgeLimit, DEFAULT_PF.epsAgeLimit),
@@ -192,9 +199,18 @@ export async function addHoliday(fd: FormData) {
   const date = fd.get("date");
   const name = String(fd.get("name") ?? "").trim();
   if (!isIsoDate(date) || !name) back("/settings/holidays", "error=Enter+a+date+and+a+name");
-  await db.insert(schema.holidays).values({ date: String(date), name })
-    .onConflictDoUpdate({ target: schema.holidays.date, set: { name } });
-  await audit("create", "holiday", String(date), `Added holiday ${name} on ${date}`);
+  const officeId = Number(fd.get("officeId") || 0);
+  if (officeId) {
+    const office = await db.query.offices.findFirst({ where: eq(schema.offices.id, officeId) });
+    if (!office) back("/settings/holidays", "error=Office+not+found");
+    await db.insert(schema.officeHolidays).values({ officeId, date: String(date), name })
+      .onConflictDoUpdate({ target: [schema.officeHolidays.officeId, schema.officeHolidays.date], set: { name } });
+    await audit("create", "holiday", String(date), `Added holiday ${name} on ${date} for ${office!.name}`);
+  } else {
+    await db.insert(schema.holidays).values({ date: String(date), name })
+      .onConflictDoUpdate({ target: schema.holidays.date, set: { name } });
+    await audit("create", "holiday", String(date), `Added holiday ${name} on ${date}`);
+  }
   revalidatePath("/settings/holidays");
   back("/settings/holidays", "ok=Holiday+saved");
 }
@@ -206,6 +222,33 @@ export async function deleteHoliday(id: number) {
   if (h) await audit("delete", "holiday", h.date, `Removed holiday ${h.name} on ${h.date}`);
   revalidatePath("/settings/holidays");
   back("/settings/holidays", "ok=Holiday+removed");
+}
+
+export async function deleteOfficeHoliday(id: number) {
+  await requirePermission("settings");
+  const h = await db.query.officeHolidays.findFirst({ where: eq(schema.officeHolidays.id, id) });
+  await db.delete(schema.officeHolidays).where(eq(schema.officeHolidays.id, id));
+  if (h) await audit("delete", "holiday", h.date, `Removed office holiday ${h.name} on ${h.date}`);
+  revalidatePath("/settings/holidays");
+  back("/settings/holidays", "ok=Holiday+removed");
+}
+
+/** Adds or edits an office. */
+export async function saveOffice(id: number | null, fd: FormData) {
+  await requirePermission("settings");
+  const get = (k: string) => String(fd.get(k) ?? "").trim() || null;
+  const name = get("name");
+  if (!name) back("/settings/offices", "error=Give+the+office+a+name");
+  const values = { name: name!, city: get("city"), state: get("state"), address: get("address"), active: id ? fd.get("active") === "on" : true };
+  try {
+    if (id) await db.update(schema.offices).set(values).where(eq(schema.offices.id, id));
+    else await db.insert(schema.offices).values(values);
+  } catch {
+    back("/settings/offices", "error=There+is+already+an+office+with+that+name");
+  }
+  await audit(id ? "update" : "create", "office", id ?? name, `${id ? "Edited" : "Added"} office ${name}`, values);
+  revalidatePath("/settings/offices");
+  back("/settings/offices", `ok=${encodeURIComponent(`${name} saved`)}`);
 }
 
 export async function saveLeaveType(id: number | null, fd: FormData) {
