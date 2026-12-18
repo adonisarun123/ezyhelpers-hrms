@@ -60,6 +60,7 @@ function eventFields(fd: FormData, path: string, locked: boolean) {
     ruleMutual: isRuleMode(fd.get("ruleMutual")) ? String(fd.get("ruleMutual")) : "off",
     avoidEventId: Number.isInteger(avoid) && avoid > 0 ? avoid : null,
     showDepartment: fd.get("showDepartment") === "on",
+    simpleMode: fd.get("simpleMode") === "on",
   };
 }
 
@@ -100,7 +101,7 @@ export async function addPeople(id: number, fd: FormData) {
   const rows = await db.select({ id: employees.id, name: employees.name, department: employees.department }).from(employees).where(where);
   if (!rows.length) fail(page(id), "Nobody matched.");
   const added = await db.insert(P)
-    .values(rows.map((r) => ({ eventId: id, employeeId: r.id, name: r.name, department: r.department, linkKey: newLinkKey() })))
+    .values(rows.map((r) => ({ eventId: id, employeeId: r.id, name: r.name, department: r.department, linkKey: newLinkKey(), rsvp: e.simpleMode ? "joined" : "pending" })))
     .onConflictDoNothing().returning({ id: P.id });
   await audit("update", "santa_event", id, `Added ${added.length} people to Secret Santa`);
   const skipped = rows.length - added.length;
@@ -116,7 +117,7 @@ export async function markSent(id: number, pid: number) {
 
 export async function newLink(id: number, pid: number) {
   await requirePermission("santa");
-  await db.update(P).set({ linkKey: newLinkKey(), linkSentAt: null, claimedAt: null, pinHash: null, pinFails: 0 })
+  await db.update(P).set({ linkKey: newLinkKey(), linkSentAt: null, claimedAt: null, pinHash: null, pinFails: 0, claimEmail: null })
     .where(and(eq(P.id, pid), eq(P.eventId, id)));
   await audit("update", "santa_participant", pid, "Reset a Secret Santa link and PIN (old link stops working)");
   done(page(id), "Reset done. Their old personal link stops working and their name is free to pick again on the group link (before the draw). After the draw, send them their new personal link.");
@@ -151,7 +152,9 @@ export async function addLateJoiner(id: number, pid: number) {
   const e = await loadEvent(id);
   if (e.status !== "drawn") fail(page(id), "Names aren't drawn yet; they'll be in the draw automatically.");
   const p = await db.query.santaParticipants.findFirst({ where: and(eq(P.id, pid), eq(P.eventId, id)) });
-  if (!p || p.rsvp !== "joined") fail(page(id), "They need to say yes on their link first.");
+  if (!p || p.rsvp === "removed") fail(page(id), "Person not found.");
+  if (p.rsvp !== "joined" && !e.simpleMode) fail(page(id), "They need to say yes on their link first.");
+  if (p.rsvp !== "joined") await db.update(P).set({ rsvp: "joined" }).where(eq(P.id, pid));
   const links = await liveLinks(id);
   if (links.some((l) => l.giver === pid)) fail(page(id), `${p.name} is already in the draw.`);
   const people = await drawPeople(id, [...links.map((l) => l.giver), pid]);
@@ -207,10 +210,13 @@ export async function removeExclusion(id: number, xid: number) {
 
 export async function drawNames(id: number) {
   await requirePermission("santa");
+  const e = await loadEvent(id);
+  // Simple mode: everyone on the list is in. Nobody has to reply first.
+  if (e.simpleMode && e.status === "open") await db.update(P).set({ rsvp: "joined" }).where(and(eq(P.eventId, id), eq(P.rsvp, "pending")));
   const r = await runDraw(id);
   if (!r.ok) fail(page(id), [r.message, ...r.stuck.slice(0, 5)].join(" · "));
   await audit("update", "santa_event", id, `Drew Secret Santa names for ${r.count} people (pairings not recorded here)`);
-  done(page(id), `Names drawn for ${r.count} people. ${r.summary} Now tell everyone their gift tag is ready.`);
+  done(page(id), `Names drawn for ${r.count} people. ${r.summary} ${e.simpleMode ? "Now post the group link in WhatsApp." : "Now tell everyone their gift tag is ready."}`);
 }
 
 /** Undo the draw before anyone has bought a gift. Names people saw can't be unseen. */

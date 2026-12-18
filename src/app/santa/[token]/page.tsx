@@ -4,6 +4,8 @@ import { Flash } from "@/components/flash";
 import { SubmitButton } from "@/components/submit-button";
 import { GiftReveal } from "@/components/santa/gift-reveal";
 import { WishlistForm } from "@/components/santa/wishlist-form";
+import { FestiveReveal } from "@/components/santa/festive-reveal";
+import { FestiveShell, FestiveTitle, PaperShell } from "@/components/santa/festive";
 import { fromToken } from "@/lib/santa/service";
 import { ageMs, FORMATS, istDateTime, rupeeRange } from "@/lib/santa/text";
 import { respond, reveal, saveWishlist, setGift, setReceived } from "../actions";
@@ -15,7 +17,14 @@ const UNDO_MS = 10 * 60_000;
  * reply and the reveal are button presses (POST), so link previews in
  * WhatsApp or email can't act for the person.
  */
-export default async function SantaPage({ params, searchParams }: PageProps<"/santa/[token]">) {
+export default async function SantaPage(props: PageProps<"/santa/[token]">) {
+  const { token } = await props.params;
+  const found = await fromToken(token);
+  if (found?.event.simpleMode) return <SimplePage token={token} found={found} />;
+  return <PaperShell>{await FullPage(props)}</PaperShell>;
+}
+
+async function FullPage({ params, searchParams }: PageProps<"/santa/[token]">) {
   const { token } = await params;
   const sp = await searchParams;
   const found = await fromToken(token);
@@ -173,6 +182,38 @@ export default async function SantaPage({ params, searchParams }: PageProps<"/sa
       </details>
       {privacy}
     </div>
+  );
+}
+
+type Found = NonNullable<Awaited<ReturnType<typeof fromToken>>>;
+
+/** Simple mode: no replies, no wishlists. Just the big gift and the name. */
+async function SimplePage({ token, found }: { token: string; found: Found }) {
+  const { p, event: e } = found;
+  const A = schema.santaAssignments;
+  const [giving] = e.status === "drawn"
+    ? await db.select().from(A).where(and(eq(A.eventId, e.id), eq(A.giverId, p.id), eq(A.active, true)))
+    : [];
+  const facts = [`🎁 ${rupeeRange(e.budgetMin, e.budgetMax)}`, e.exchangeAt ? `🎄 ${istDateTime(e.exchangeAt)}` : "", e.place ? `📍 ${e.place}` : ""];
+  const first = p.name.split(" ")[0];
+  const note = (title: string, body: string) => (
+    <div className="mt-8 rounded-3xl border border-white/15 bg-white/10 p-6 text-center backdrop-blur fade-up">
+      <h2 className="font-serif text-2xl">{title}</h2>
+      <p className="mt-2 text-white/80">{body}</p>
+    </div>
+  );
+  let body: React.ReactNode;
+  if (e.status === "cancelled") body = note("This Secret Santa was cancelled", "Nothing more to do. Please talk to HR if you have any questions.");
+  else if (p.rsvp === "removed") body = note("You're not on the list", "If that's a mistake, please talk to HR.");
+  else if (e.status === "closed") body = note("That's a wrap! 🎄", "Thank you for taking part.");
+  else if (e.status === "open") body = note(`Hi ${first}, you're in! 🎄`, "Names haven't been drawn yet. Come back to this link soon to unwrap your match.");
+  else if (!giving) body = note(`Hi ${first}`, "Names were drawn before you were added. HR will fit you in soon, so check back later.");
+  else body = <FestiveReveal reveal={reveal.bind(null, token)} firstName={first} openedBefore={!!giving.openedAt} />;
+  return (
+    <FestiveShell>
+      <FestiveTitle name={e.name} facts={facts} />
+      {body}
+    </FestiveShell>
   );
 }
 

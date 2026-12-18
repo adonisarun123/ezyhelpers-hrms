@@ -644,6 +644,8 @@ export const santaEvents = pgTable("santa_events", {
   avoidEventId: integer("avoid_event_id"),
   /** Show the recipient's department on the gift tag (helps with namesakes). */
   showDepartment: boolean("show_department").notNull().default(true),
+  /** Simple mode: everyone on the list is in; no replies, wishlists or gift tracking. */
+  simpleMode: boolean("simple_mode").notNull().default(false),
   /** Short note HR adds to the draw-ready message, e.g. unmet preferences. */
   drawSummary: text("draw_summary"),
   drawnAt: timestamp("drawn_at", { withTimezone: true }),
@@ -677,6 +679,10 @@ export const santaParticipants = pgTable(
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
     pinHash: text("pin_hash"),
     pinFails: integer("pin_fails").notNull().default(0),
+    /** Email typed when picking the name on the shared link (checked against the employee record when HR has one). */
+    claimEmail: text("claim_email"),
+    /** Email HR expects for this person on the shared link. Checked before the employee record's email. */
+    email: text("email"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("santa_participants_event_employee").on(t.eventId, t.employeeId), index("santa_participants_event").on(t.eventId)],

@@ -26,6 +26,9 @@ export function rupeeRange(min: number | null, max: number) {
 /** "23 Dec, 4:00 pm" in India time. */
 export function istDateTime(d: Date | null | undefined) {
   if (!d) return "";
+  // A date with no time (midnight India time) reads as just the day, e.g. "23 Dec".
+  if ((d.getTime() + 5.5 * 3_600_000) % 86_400_000 === 0)
+    return new Intl.DateTimeFormat("en-IN", { timeZone: TZ, day: "numeric", month: "short", weekday: "short" }).format(d);
   return new Intl.DateTimeFormat("en-IN", { timeZone: TZ, day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })
     .format(d);
 }
@@ -116,7 +119,20 @@ export function reminderMessage(m: Msg & { kind: "rsvp" | "drawn" | "unopened" |
 }
 
 /** One message for the office WhatsApp group with the shared link. */
-export function groupMessage(m: { event: string; budget: string; link: string; deadline?: string; exchange?: string; company: string }) {
+export function groupMessage(m: { event: string; budget: string; link: string; deadline?: string; exchange?: string; company: string; simple?: boolean }) {
+  if (m.simple) return [
+    `🎅 ${m.event}: your Secret Santa match is ready!`,
+    "",
+    `Budget: ${m.budget}${m.exchange ? ` · Gift exchange: ${m.exchange}` : ""}`,
+    "",
+    "1. Open the link and tap YOUR OWN name",
+    "2. Choose a 4-digit PIN (so only you can open it)",
+    "3. Unwrap the gift to see who you're buying for 🤫",
+    "",
+    m.link,
+    "",
+    `${m.company} HR`,
+  ].join("\n");
   return [
     `🎁 ${m.event}: our Secret Santa is here!`,
     "",
