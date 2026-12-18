@@ -1,0 +1,1 @@
+ALTER TABLE "santa_participants" ADD COLUMN IF NOT EXISTS "claim_email" text;

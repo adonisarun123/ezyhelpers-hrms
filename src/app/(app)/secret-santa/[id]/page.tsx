@@ -213,7 +213,7 @@ export default async function SantaEventPage({ params, searchParams }: PageProps
                       <td>
                         <span className={`badge ${REPLY[r.p.rsvp]?.tone ?? ""}`}>{REPLY[r.p.rsvp]?.label ?? r.p.rsvp}</span>
                         {r.p.rsvp === "joined" && (r.p.wishlist.length > 0 || r.p.likes) && <div className="mt-1 text-xs text-slate-500">Wishlist added</div>}
-                        {r.p.claimedAt && <div className="mt-1 text-xs text-slate-500">Picked their name{r.p.pinFails >= 5 ? " · PIN locked" : ""}</div>}
+                        {r.p.claimedAt && <div className="mt-1 text-xs text-slate-500">Picked their name{r.p.claimEmail ? ` · ${r.p.claimEmail}` : ""}{r.p.pinFails >= 5 ? " · PIN locked" : ""}</div>}
                       </td>
                       {(drawn || ended) && (
                         <td className="text-xs text-slate-600">

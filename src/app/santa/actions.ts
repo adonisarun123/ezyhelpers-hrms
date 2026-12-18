@@ -137,10 +137,17 @@ export async function claimName(eventTok: string, pid: number, fd: FormData) {
   if (p.claimedAt) backToPick(eventTok, pid, "Someone has already picked this name. Enter the PIN, or talk to HR if it wasn't you.");
   if (e.status !== "open" && !e.simpleMode) backToPick(eventTok, pid, "Names are already drawn. Please ask HR for your personal link.");
   const pin = String(fd.get("pin") ?? ""), again = fd.has("pin2") ? String(fd.get("pin2")) : pin;
-  if (fd.get("me") !== "on") backToPick(eventTok, pid, `Please tick the box to confirm you are ${p.name}.`);
+  if (fd.get("confirm") !== "yes" && fd.get("me") !== "on") backToPick(eventTok, pid, `Please confirm you are ${p.name}.`);
+  const email = String(fd.get("email") ?? "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) backToPick(eventTok, pid, "Please enter your email address.");
   if (!/^\d{4}$/.test(pin)) backToPick(eventTok, pid, "Your PIN needs to be 4 numbers.");
   if (pin !== again) backToPick(eventTok, pid, "The two PINs don't match. Please try again.");
-  const [won] = await db.update(P).set({ claimedAt: new Date(), pinHash: await bcrypt.hash(pin, 10), pinFails: 0, lastSeenAt: new Date() })
+  // Where HR has an email on record, it must match. Most people have none, so this is a light check.
+  if (p.employeeId) {
+    const emp = await db.query.employees.findFirst({ where: eq(schema.employees.id, p.employeeId), columns: { email: true } });
+    if (emp?.email && emp.email.trim().toLowerCase() !== email) backToPick(eventTok, pid, `That email doesn't match our records for ${p.name}. Please use your work email, or talk to HR.`);
+  }
+  const [won] = await db.update(P).set({ claimEmail: email, claimedAt: new Date(), pinHash: await bcrypt.hash(pin, 10), pinFails: 0, lastSeenAt: new Date() })
     .where(and(eq(P.id, p.id), isNull(P.claimedAt))).returning({ id: P.id, linkKey: P.linkKey });
   if (!won) backToPick(eventTok, pid, "Someone picked this name a moment ago. Talk to HR if it wasn't you.");
   await rememberAndGo(e.id, won);

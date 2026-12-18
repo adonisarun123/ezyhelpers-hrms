@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { db, schema } from "@/db";
 import { SubmitButton } from "@/components/submit-button";
 import { FestiveShell, FestiveTitle } from "@/components/santa/festive";
+import { ClaimForm } from "@/components/santa/claim-form";
 import { NamePicker } from "@/components/santa/name-picker";
 import { deviceCookie, eventFromToken, fromToken } from "@/lib/santa/service";
 import { istDateTime, rupeeRange } from "@/lib/santa/text";
@@ -66,20 +67,7 @@ export default async function SharedSantaPage({ params, searchParams }: PageProp
               <p className="mt-2 text-white/75">This name wasn&apos;t picked before the draw. Please ask HR to send you your personal link.</p>
             </div>
           ) : (
-            <form action={claimName.bind(null, token, picked.id)} className="space-y-5 text-center">
-              <p className="text-5xl" aria-hidden="true">🎅</p>
-              <h2 className="font-serif text-3xl">Hi {picked.name}!</h2>
-              <p className="text-white/75">Choose a 4-digit PIN so only you can open your gift. You&apos;ll need it if you come back.</p>
-              <div>
-                <label htmlFor="pin" className="mb-2 block text-sm text-white/70">Your PIN</label>
-                <input id="pin" name="pin" className="santa-pin mx-auto max-w-56" inputMode="numeric" pattern="\d{4}" maxLength={4} autoComplete="off" required autoFocus />
-              </div>
-              <label className="flex items-start gap-3 rounded-2xl bg-white/5 p-3 text-left text-sm">
-                <input type="checkbox" name="me" required className="mt-0.5 h-5 w-5 shrink-0 accent-[#e03a52]" />
-                <span>Yes, I am <b>{picked.name}</b>. HR can see if someone picks the wrong name.</span>
-              </label>
-              <SubmitButton className="santa-cta w-full" pendingText="Wrapping up…">{drawn ? "🎁 Show me my gift" : "That's me"}</SubmitButton>
-            </form>
+            <ClaimForm action={claimName.bind(null, token, picked.id)} name={picked.name} drawn={drawn} />
           )}
         </Glass>
         <div className="mt-6 text-center"><Link href={`/santa/e/${token}`} className="inline-block min-h-11 py-2 text-white/80 underline underline-offset-4">← Not you? Back to all names</Link></div>
