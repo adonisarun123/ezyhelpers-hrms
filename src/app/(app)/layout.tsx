@@ -17,7 +17,9 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   if (has("attendance")) items.push({ href: "/attendance", label: "Attendance", icon: "calendar" });
   if (has("leave")) {
     const pending = (await db.select({ id: schema.leaveRequests.id }).from(schema.leaveRequests)
-      .where(eq(schema.leaveRequests.status, "pending"))).length;
+      .where(eq(schema.leaveRequests.status, "pending"))).length
+      + (await db.select({ id: schema.permissionRequests.id }).from(schema.permissionRequests)
+        .where(eq(schema.permissionRequests.status, "pending"))).length;
     items.push({ href: "/leave", label: "Leave", icon: "plane", badge: pending });
   }
   if (has("payroll")) items.push({ href: "/payroll", label: "Payroll", icon: "wallet" });
@@ -32,6 +34,8 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     const pending = ids.size
       ? (await db.select({ e: schema.leaveRequests.employeeId }).from(schema.leaveRequests)
         .where(eq(schema.leaveRequests.status, "pending"))).filter((r) => ids.has(r.e) && r.e !== session.employeeId).length
+        + (await db.select({ e: schema.permissionRequests.employeeId }).from(schema.permissionRequests)
+          .where(eq(schema.permissionRequests.status, "pending"))).filter((r) => ids.has(r.e) && r.e !== session.employeeId).length
       : 0;
     items.push({ href: "/team", label: "My team", icon: "users", badge: pending });
   }

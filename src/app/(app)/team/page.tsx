@@ -3,6 +3,8 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Flash } from "@/components/flash";
 import { LeaveList } from "@/components/leave-list";
+import { PermissionList } from "@/components/permission-list";
+import { permissionRows, permissionsOn } from "@/lib/leave";
 import { EmptyState, PageHeader } from "@/components/page-header";
 import { requirePermission } from "@/lib/auth";
 import { approvedLeaveDays, attendanceMarks, calendarContext } from "@/lib/attendance";
@@ -47,6 +49,8 @@ export default async function Team({ searchParams }: PageProps<"/team">) {
     db.select().from(schema.attendance).where(and(inArray(schema.attendance.employeeId, ids), eq(schema.attendance.date, date))),
   ]);
   const leaves = await approvedLeaveDays(ids, date, date, cal.weeklyOff, cal.holidays);
+  const pendingPerm = await permissionRows(and(inArray(schema.permissionRequests.employeeId, ids), eq(schema.permissionRequests.status, "pending")), { oldestFirst: true });
+  const perms = await permissionsOn(ids, date);
   const times = new Map(checkins.filter((a) => a.checkInAt).map((a) => [a.employeeId, a]));
   const t = (d: Date | null) => d ? d.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" }) : "—";
   const holiday = cal.holidayNames.get(date);
@@ -54,13 +58,20 @@ export default async function Team({ searchParams }: PageProps<"/team">) {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="My team" subtitle={`${members.length} people. Approve their leave and see who is in.`} />
+      <PageHeader title="My team" subtitle={`${members.length} people. Approve their leave and permissions, and see who is in.`} />
       <Flash error={sp.error} ok={sp.ok} />
 
       <section className="space-y-3">
         <h2 className="font-semibold">Leave waiting for you ({pending.length})</h2>
         <div className="card p-3"><LeaveList rows={pending} mode="team" /></div>
       </section>
+
+      {pendingPerm.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="font-semibold">Permissions waiting for you ({pendingPerm.length})</h2>
+          <div className="card p-3"><PermissionList rows={pendingPerm} mode="team" /></div>
+        </section>
+      )}
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -87,9 +98,10 @@ export default async function Team({ searchParams }: PageProps<"/team">) {
                   <tr key={e.id}>
                     <td><div className="font-medium">{e.name}</div><div className="text-xs text-slate-500">{e.empCode}{e.designation ? ` · ${e.designation}` : ""}</div></td>
                     <td>
-                      {leave ? <span className="badge bg-amber-50 text-amber-700">On {leave.halfDay ? "half-day " : ""}leave ({leave.code})</span>
+                      {leave ? <span className="badge bg-amber-50 text-amber-700">On {leave.halfDay ? `half-day${leave.part === "first" ? " (morning)" : leave.part === "second" ? " (afternoon)" : ""} ` : ""}leave ({leave.code})</span>
                         : mark ? <span className={`badge ${MARK[mark][1]}`}>{MARK[mark][0]}</span>
                         : <span className="text-sm text-slate-500">{holiday || off ? "Off" : "Not marked"}</span>}
+                      {perms.get(e.id) && <span className="badge ml-2 bg-sky-50 text-sky-700">Permission {perms.get(e.id)}</span>}
                     </td>
                     <td className="text-sm text-slate-600">{a ? <>In {t(a.checkInAt)} · Out {t(a.checkOutAt)}</> : <span className="text-slate-400">—</span>}</td>
                   </tr>

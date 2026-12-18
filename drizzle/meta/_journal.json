@@ -85,6 +85,13 @@
       "when": 1797593950192,
       "tag": "0011_people_offices",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797600059179,
+      "tag": "0012_leave_permissions",
+      "breakpoints": true
     }
   ]
 }

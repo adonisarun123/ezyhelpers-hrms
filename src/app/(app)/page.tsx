@@ -7,6 +7,7 @@ import { TaskList } from "@/components/hiring/tasks";
 import { loadTasks } from "@/lib/hiring/task-queries";
 import { allowed, requirePermission } from "@/lib/auth";
 import { approvedLeaveDays, attendanceMarks, calendarContext } from "@/lib/attendance";
+import { timeLabel } from "@/lib/permission-calc";
 import { WEEKDAYS, iso, parseIso, todayIst, weekday } from "@/lib/dates";
 import { financialYearOf } from "@/lib/payroll/engine";
 import { periodLabel, rupees } from "@/lib/format";
@@ -62,6 +63,12 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
     .innerJoin(schema.leaveTypes, eq(schema.leaveRequests.leaveTypeId, schema.leaveTypes.id))
     .where(eq(schema.leaveRequests.status, "pending"))
     .orderBy(schema.leaveRequests.fromDate)).filter((p) => !officeId || inOffice.has(p.employeeId));
+  const pendingPerm = (await db
+    .select({ id: schema.permissionRequests.id, employeeId: schema.permissionRequests.employeeId, date: schema.permissionRequests.date, start: schema.permissionRequests.startTime, end: schema.permissionRequests.endTime, name: schema.employees.name })
+    .from(schema.permissionRequests)
+    .innerJoin(schema.employees, eq(schema.permissionRequests.employeeId, schema.employees.id))
+    .where(eq(schema.permissionRequests.status, "pending"))
+    .orderBy(schema.permissionRequests.date)).filter((p) => !officeId || inOffice.has(p.employeeId));
 
   // Hiring tasks for me or for anyone, due today or earlier (or with no date).
   const tasks = allowed(session, "hiring")
@@ -278,13 +285,23 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
       <div className="grid gap-6 lg:grid-cols-3">
         <section className="card lg:col-span-2">
           <div className="flex items-center justify-between px-5 pt-5 pb-3">
-            <h2 className="font-semibold">Leave waiting for you</h2>
+            <h2 className="font-semibold">Leave and permissions waiting for you</h2>
             <Link href="/leave" className="text-sm text-brand-700 hover:underline">Open leave</Link>
           </div>
-          {pending.length === 0 ? (
+          {pending.length + pendingPerm.length === 0 ? (
             <p className="px-5 pb-5 text-sm text-slate-500">You&apos;re all caught up.</p>
           ) : (
             <ul className="divide-y divide-slate-100">
+              {pendingPerm.slice(0, 5).map((p) => (
+                <li key={`p${p.id}`}>
+                  <Link href="/leave" className="flex items-center justify-between gap-3 px-5 py-3 text-sm hover:bg-slate-50">
+                    <span><span className="font-medium">{p.name}</span>, permission</span>
+                    <span className="flex items-center gap-2 text-slate-500 tabular-nums">
+                      {shortDate(p.date)}, {timeLabel(p.start)} to {timeLabel(p.end)} <ChevronRight className="h-4 w-4" />
+                    </span>
+                  </Link>
+                </li>
+              ))}
               {pending.slice(0, 5).map((p) => (
                 <li key={p.id}>
                   <Link href="/leave" className="flex items-center justify-between gap-3 px-5 py-3 text-sm hover:bg-slate-50">

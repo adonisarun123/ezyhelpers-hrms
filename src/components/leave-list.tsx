@@ -25,7 +25,7 @@ export function LeaveList({ rows, mode }: { rows: Row[]; mode: "admin" | "self" 
             <tr key={r.id}>
               {mode !== "self" && <td><div className="font-medium">{empName}</div><div className="text-xs text-slate-500">{empCode}</div></td>}
               <td>{typeName}</td>
-              <td>{r.fromDate}{r.toDate !== r.fromDate ? ` to ${r.toDate}` : ""}{r.halfDay ? " (half day)" : ""}</td>
+              <td>{r.fromDate}{r.toDate !== r.fromDate ? ` to ${r.toDate}` : ""}{r.halfDay ? ` (half day${r.halfDayPart === "first" ? ", morning" : r.halfDayPart === "second" ? ", afternoon" : ""})` : ""}</td>
               <td className="text-right">{num1(r.days)}</td>
               <td className="max-w-64 truncate">{r.reason ?? ""}</td>
               <td><span className={`badge ${STATUS[r.status]}`}>{r.status[0].toUpperCase() + r.status.slice(1)}</span></td>

@@ -3,12 +3,15 @@ import { db, schema } from "@/db";
 import { Flash } from "@/components/flash";
 import { requirePermission } from "@/lib/auth";
 import { saveLeaveType } from "../actions";
+import { savePermissionRules } from "../../leave/permission-actions";
+import { getStatutorySettings } from "@/lib/settings";
 import { SettingsNav } from "../nav";
 
 export default async function LeaveTypes({ searchParams }: PageProps<"/settings/leave-types">) {
   await requirePermission("settings");
   const { error, ok } = await searchParams;
   const types = await db.select().from(schema.leaveTypes).orderBy(asc(schema.leaveTypes.code));
+  const rules = await getStatutorySettings();
   const row = (t?: (typeof types)[number]) => (
     <form key={t?.id ?? "new"} action={saveLeaveType.bind(null, t?.id ?? null)}
       className="grid items-end gap-2 border-b border-slate-100 py-3 sm:grid-cols-[6rem_1fr_8rem_auto_auto_auto]">
@@ -37,6 +40,25 @@ export default async function LeaveTypes({ searchParams }: PageProps<"/settings/
         {types.map((t) => row(t))}
         <h3 className="mt-4 text-sm font-semibold">Add a leave type</h3>
         {row()}
+      </section>
+      <section className="card p-5">
+        <h2 className="font-semibold">Permissions (a few hours away)</h2>
+        <p className="mb-3 mt-1 text-sm text-slate-500">
+          Staff can ask to come in late, leave early or step out for a few hours. A permission is paid and does not use
+          leave balance. Set how many are allowed each month and the longest one; 0 means no limit. Anything longer should be
+          half-day leave.
+        </p>
+        <form action={savePermissionRules} className="grid items-end gap-3 sm:grid-cols-[12rem_12rem_auto]">
+          <div>
+            <label className="label" htmlFor="permissionsPerMonth">Permissions a month</label>
+            <input className="input" id="permissionsPerMonth" name="permissionsPerMonth" type="number" min={0} max={31} step={1} required defaultValue={rules.permissionsPerMonth} />
+          </div>
+          <div>
+            <label className="label" htmlFor="permissionMaxHours">Longest permission (hours)</label>
+            <input className="input" id="permissionMaxHours" name="permissionMaxHours" type="number" min={0} max={12} step={0.25} required defaultValue={rules.permissionMaxMinutes / 60} />
+          </div>
+          <button className="btn-secondary" type="submit">Save</button>
+        </form>
       </section>
     </div>
   );

@@ -5,6 +5,7 @@ import { Flash } from "@/components/flash";
 import { requirePermission } from "@/lib/auth";
 import { approvedLeaveDays, attendanceMarks, calendarContext } from "@/lib/attendance";
 import { categoryLabel } from "@/lib/format";
+import { permissionsOn } from "@/lib/leave";
 import { WEEKDAYS, isIsoDate, iso, parseIso, todayIst, weekday } from "@/lib/dates";
 import { saveDay } from "./actions";
 import { SubmitButton } from "@/components/submit-button";
@@ -20,6 +21,7 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
   const cal = await calendarContext(date, date);
   const leaves = await approvedLeaveDays(ids, date, date, cal.weeklyOff, cal.holidays);
   const marks = await attendanceMarks(ids, date, date);
+  const perms = await permissionsOn(ids, date);
   const times = new Map((await db.select().from(schema.attendance).where(eq(schema.attendance.date, date)))
     .filter((a) => a.checkInAt).map((a) => [a.employeeId, a]));
   const t = (d: Date | null) => d ? d.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" }) : "—";
@@ -69,7 +71,7 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
                     <td>
                       {leave ? (
                         <span className={`badge ${leave.paid ? "bg-brand-50 text-brand-700" : "bg-amber-50 text-amber-700"}`}>
-                          On {leave.halfDay ? "half-day " : ""}leave ({leave.code}{leave.paid ? "" : ", unpaid"})
+                          On {leave.halfDay ? `half-day${leave.part === "first" ? " (morning)" : leave.part === "second" ? " (afternoon)" : ""} ` : ""}leave ({leave.code}{leave.paid ? "" : ", unpaid"})
                         </span>
                       ) : (
                         <select className="input max-w-48" name={`st_${e.id}`} defaultValue={mark}>
@@ -79,6 +81,7 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
                           <option value="half_day">Half day</option>
                         </select>
                       )}
+                      {perms.get(e.id) && <div className="mt-1"><span className="badge bg-sky-50 text-sky-700">Permission {perms.get(e.id)}</span></div>}
                     </td>
                     <td className="text-sm text-slate-600">
                       {times.get(e.id) ? <>In {t(times.get(e.id)!.checkInAt)} · Out {t(times.get(e.id)!.checkOutAt)}</> : <span className="text-slate-400">—</span>}

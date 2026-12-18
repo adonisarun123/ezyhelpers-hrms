@@ -25,7 +25,10 @@ export async function applyLeave(fd: FormData) {
   if (!employeeId || !Number.isInteger(employeeId)) back(path, "error=Choose+an+employee");
   const leaveTypeId = Number(fd.get("leaveTypeId"));
   const from = fd.get("fromDate");
-  const halfDay = fd.get("halfDay") === "on";
+  // "length" is full / first (morning half) / second (afternoon half).
+  const length = String(fd.get("length") ?? (fd.get("halfDay") === "on" ? "first" : "full"));
+  const halfDay = length === "first" || length === "second";
+  const halfDayPart = halfDay ? length : null;
   const to = halfDay ? from : fd.get("toDate") || from;
   const reason = String(fd.get("reason") ?? "").trim() || null;
   if (!isIsoDate(from) || !isIsoDate(to) || to < from) back(path, "error=Check+the+dates");
@@ -51,13 +54,13 @@ export async function applyLeave(fd: FormData) {
 
   const approveNow = admin && fd.get("approveNow") === "on";
   await db.insert(schema.leaveRequests).values({
-    employeeId, leaveTypeId, fromDate: from, toDate: to, halfDay, days, reason,
+    employeeId, leaveTypeId, fromDate: from, toDate: to, halfDay, halfDayPart, days, reason,
     status: approveNow ? "approved" : "pending",
     decidedBy: approveNow ? session.userId : null,
     decidedAt: approveNow ? new Date() : null,
   });
   await audit(approveNow ? "approve" : "create", "leave", employee.empCode,
-    `${approveNow ? "Recorded and approved" : "Requested"} ${days} day(s) of ${type.name} for ${employee.name} (${from} to ${to})`);
+    `${approveNow ? "Recorded and approved" : "Requested"} ${halfDay ? `half a day (${halfDayPart === "first" ? "morning" : "afternoon"})` : `${days} day(s)`} of ${type.name} for ${employee.name} (${from} to ${to})`);
   revalidatePath(path);
   back(path, approveNow ? "ok=Leave+recorded+and+approved" : "ok=Leave+requested");
 }
