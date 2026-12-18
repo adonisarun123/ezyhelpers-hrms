@@ -681,6 +681,8 @@ export const santaParticipants = pgTable(
     pinFails: integer("pin_fails").notNull().default(0),
     /** Email typed when picking the name on the shared link (checked against the employee record when HR has one). */
     claimEmail: text("claim_email"),
+    /** Email HR expects for this person on the shared link. Checked before the employee record's email. */
+    email: text("email"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("santa_participants_event_employee").on(t.eventId, t.employeeId), index("santa_participants_event").on(t.eventId)],

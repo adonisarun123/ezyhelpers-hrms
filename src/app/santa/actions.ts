@@ -142,11 +142,13 @@ export async function claimName(eventTok: string, pid: number, fd: FormData) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) backToPick(eventTok, pid, "Please enter your email address.");
   if (!/^\d{4}$/.test(pin)) backToPick(eventTok, pid, "Your PIN needs to be 4 numbers.");
   if (pin !== again) backToPick(eventTok, pid, "The two PINs don't match. Please try again.");
-  // Where HR has an email on record, it must match. Most people have none, so this is a light check.
-  if (p.employeeId) {
+  // The email HR set for this Secret Santa wins; else the employee record's email; else nothing to check.
+  let expected = p.email;
+  if (!expected && p.employeeId) {
     const emp = await db.query.employees.findFirst({ where: eq(schema.employees.id, p.employeeId), columns: { email: true } });
-    if (emp?.email && emp.email.trim().toLowerCase() !== email) backToPick(eventTok, pid, `That email doesn't match our records for ${p.name}. Please use your work email, or talk to HR.`);
+    expected = emp?.email ?? null;
   }
+  if (expected && expected.trim().toLowerCase() !== email) backToPick(eventTok, pid, `That email doesn't match our records for ${p.name}. Please use your work email, or talk to HR.`);
   const [won] = await db.update(P).set({ claimEmail: email, claimedAt: new Date(), pinHash: await bcrypt.hash(pin, 10), pinFails: 0, lastSeenAt: new Date() })
     .where(and(eq(P.id, p.id), isNull(P.claimedAt))).returning({ id: P.id, linkKey: P.linkKey });
   if (!won) backToPick(eventTok, pid, "Someone picked this name a moment ago. Talk to HR if it wasn't you.");
