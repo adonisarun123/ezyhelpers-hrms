@@ -115,6 +115,7 @@ export default async function SantaEventPage({ params, searchParams }: PageProps
     if (e.status === "cancelled") return { title: "This event was cancelled", body: "Links tell people it's cancelled. Reopen it below if that was a mistake." };
     if (e.status === "closed") return { title: "This event is finished", body: "Links show a thank-you note. Delete the event below when you no longer need its data." };
     if (c.total === 0) return { title: "Add the people you want to invite", body: "Pick everyone, an office, a department, or individual people below." };
+    if (!drawn && e.simpleMode) return { title: c.total >= MIN_PEOPLE ? "Draw names, then post the group link" : `Add at least ${MIN_PEOPLE} people`, body: "Simple mode: everyone on the list is in, nobody has to reply. Draw names first, then post the group link in WhatsApp. People tap their name, set a PIN and unwrap their match." };
     if (!drawn && c.sent + c.claimed < c.total && c.joined + c.declined === 0) return { title: "Share the group link", body: "Post the group link below in the office WhatsApp group, or send personal links one by one from the list. Never post personal links in a group." };
     if (!drawn) return { title: c.joined >= MIN_PEOPLE ? "Draw names when you're ready" : `Waiting for at least ${MIN_PEOPLE} people to join`, body: `${c.joined} joined, ${c.waiting} haven't replied yet. Only people who joined are in the draw. Drawing stops new replies.` };
     if (late.length) return { title: `${late.length} ${late.length === 1 ? "person wants" : "people want"} to join after the draw`, body: "Use Add to draw next to their name. It fits them in without changing anyone who has already bought a gift." };
@@ -142,8 +143,8 @@ export default async function SantaEventPage({ params, searchParams }: PageProps
         </div>
         {e.status === "open" && c.total > 0 && (
           <form action={drawNames.bind(null, id)}>
-            <SubmitButton pendingText="Drawing…" className="btn" confirm={`Draw names for the ${c.joined} people who joined? ${c.waiting ? `${c.waiting} who haven't replied will be left out. ` : ""}Replies close now.`}>
-              Draw names ({c.joined})
+            <SubmitButton pendingText="Drawing…" className="btn" confirm={e.simpleMode ? `Draw names for all ${c.joined + c.waiting} people on the list?` : `Draw names for the ${c.joined} people who joined? ${c.waiting ? `${c.waiting} who haven't replied will be left out. ` : ""}Replies close now.`}>
+              Draw names ({e.simpleMode ? c.joined + c.waiting : c.joined})
             </SubmitButton>
           </form>
         )}
@@ -151,7 +152,7 @@ export default async function SantaEventPage({ params, searchParams }: PageProps
 
       {!ended && c.total > 0 && (() => {
         const groupLink = `${base}/santa/e/${eventToken(id)}`;
-        const gm = groupMessage({ event: e.name, budget: rupeeRange(e.budgetMin, e.budgetMax), link: groupLink, company: COMPANY,
+        const gm = groupMessage({ event: e.name, budget: rupeeRange(e.budgetMin, e.budgetMax), link: groupLink, company: COMPANY, simple: e.simpleMode,
           deadline: e.rsvpDeadline ? istDateTime(e.rsvpDeadline) : undefined, exchange: e.exchangeAt ? istDateTime(e.exchangeAt) : undefined });
         return (
           <section className="card p-5">
@@ -177,10 +178,12 @@ export default async function SantaEventPage({ params, searchParams }: PageProps
           </>
         ) : (
           <>
+            {e.simpleMode ? <Tile label="On the list" value={String(c.joined + c.waiting)} sub="Everyone is in" /> : <>
             <Tile label="Links sent" value={`${c.sent} of ${c.total}`} sub={pct(c.sent, c.total)} />
             <Tile label="Joined" value={String(c.joined)} sub={c.joined ? `${c.wishlist} added a wishlist` : ""} href="?show=joined" />
             <Tile label="Said no" value={String(c.declined)} href="?show=declined" />
             <Tile label="No reply yet" value={String(c.waiting)} href="?show=waiting" />
+            </>}
           </>
         )}
       </section>

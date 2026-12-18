@@ -644,6 +644,8 @@ export const santaEvents = pgTable("santa_events", {
   avoidEventId: integer("avoid_event_id"),
   /** Show the recipient's department on the gift tag (helps with namesakes). */
   showDepartment: boolean("show_department").notNull().default(true),
+  /** Simple mode: everyone on the list is in; no replies, wishlists or gift tracking. */
+  simpleMode: boolean("simple_mode").notNull().default(false),
   /** Short note HR adds to the draw-ready message, e.g. unmet preferences. */
   drawSummary: text("draw_summary"),
   drawnAt: timestamp("drawn_at", { withTimezone: true }),

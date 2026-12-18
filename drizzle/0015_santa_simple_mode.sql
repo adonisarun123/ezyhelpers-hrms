@@ -1,0 +1,1 @@
+ALTER TABLE "santa_events" ADD COLUMN IF NOT EXISTS "simple_mode" boolean DEFAULT false NOT NULL;

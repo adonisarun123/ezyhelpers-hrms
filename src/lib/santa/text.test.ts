@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanLink, fromIstInput, ideasFromForm, inviteMessage, istDateTime, rupeeRange, toIstInput, unmetSummary } from "./text";
+import { cleanLink, fromIstInput, groupMessage, ideasFromForm, inviteMessage, istDateTime, rupeeRange, toIstInput, unmetSummary } from "./text";
 
 describe("santa text helpers", () => {
   it("reads and writes India time for date inputs", () => {
@@ -36,5 +36,18 @@ describe("santa text helpers", () => {
   it("summarises rules the draw couldn't meet", () => {
     expect(unmetSummary({ department: 0, manager: 0, mutual: 0, repeat: 0 })).toBe("All rules met.");
     expect(unmetSummary({ department: 1, manager: 0, mutual: 2, repeat: 0 })).toContain("1 person gives within their own department; 2 pairs give to each other");
+  });
+});
+
+describe("simple mode text", () => {
+  it("shows only the day when the time is midnight in India", () => {
+    expect(istDateTime(new Date("2026-12-22T18:30:00Z"))).toMatch(/23 Dec/);
+    expect(istDateTime(new Date("2026-12-22T18:30:00Z"))).not.toMatch(/am|pm/i);
+    expect(istDateTime(new Date("2026-12-23T10:30:00Z"))).toMatch(/4:00\s?pm/i);
+  });
+  it("group message for simple mode talks about unwrapping", () => {
+    const t = groupMessage({ event: "Santa", budget: "₹200–₹500", link: "https://x/santa/e/a.b", company: "EzyHelpers", simple: true });
+    expect(t).toMatch(/Unwrap/);
+    expect(t).not.toMatch(/gift ideas/);
   });
 });

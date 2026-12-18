@@ -80,6 +80,11 @@ export function EventForm({ action, event, locked, pastEvents }: {
           </label>
         </div>
       </section>
+      <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm">
+        <input type="checkbox" name="simpleMode" defaultChecked={v?.simpleMode ?? true} disabled={locked} className="mt-0.5 accent-brand-600" />
+        <span><span className="font-medium text-slate-900">Keep it simple</span>
+          <span className="block text-slate-500">Everyone on the list is in. No replies or wishlists: people open the link, unwrap a gift and see their name.</span></span>
+      </label>
       <SubmitButton pendingText="Saving…">{v ? "Save changes" : "Create event"}</SubmitButton>
     </form>
   );

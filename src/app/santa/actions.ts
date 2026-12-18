@@ -135,8 +135,8 @@ async function personOn(eventTok: string, pid: number) {
 export async function claimName(eventTok: string, pid: number, fd: FormData) {
   const { e, p } = await personOn(eventTok, pid);
   if (p.claimedAt) backToPick(eventTok, pid, "Someone has already picked this name. Enter the PIN, or talk to HR if it wasn't you.");
-  if (e.status !== "open") backToPick(eventTok, pid, "Names are already drawn. Please ask HR for your personal link.");
-  const pin = String(fd.get("pin") ?? ""), again = String(fd.get("pin2") ?? "");
+  if (e.status !== "open" && !e.simpleMode) backToPick(eventTok, pid, "Names are already drawn. Please ask HR for your personal link.");
+  const pin = String(fd.get("pin") ?? ""), again = fd.has("pin2") ? String(fd.get("pin2")) : pin;
   if (fd.get("me") !== "on") backToPick(eventTok, pid, `Please tick the box to confirm you are ${p.name}.`);
   if (!/^\d{4}$/.test(pin)) backToPick(eventTok, pid, "Your PIN needs to be 4 numbers.");
   if (pin !== again) backToPick(eventTok, pid, "The two PINs don't match. Please try again.");
