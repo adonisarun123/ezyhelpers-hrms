@@ -1,8 +1,10 @@
 "use server";
-import { and, eq } from "drizzle-orm";
+import bcrypt from "bcryptjs";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { db, schema } from "@/db";
-import { fromToken } from "@/lib/santa/service";
+import { deviceCookie, eventFromToken, fromToken, linkToken } from "@/lib/santa/service";
 import { ideasFromForm, short } from "@/lib/santa/text";
 
 const { santaParticipants: P, santaAssignments: A } = schema;
@@ -102,4 +104,66 @@ export async function setReceived(token: string, received: boolean) {
   if (!received && a.receivedAt && Date.now() - a.receivedAt.getTime() > UNDO_MS) back(token, "error", "It's too late to undo. Please tell HR if something's wrong.");
   await db.update(A).set({ receivedAt: received ? new Date() : null }).where(eq(A.id, a.id));
   back(token, "ok", received ? "Lovely! Thanks for letting us know your gift arrived." : "Undone.");
+}
+
+// ---- Shared event link: pick your name, set or enter a PIN -------------------
+
+const MAX_PIN_FAILS = 5;
+
+function backToPick(eventTok: string, pid: number | null, msg: string): never {
+  redirect(`/santa/e/${encodeURIComponent(eventTok)}?${pid ? `pick=${pid}&` : ""}error=${encodeURIComponent(msg)}`);
+}
+
+async function rememberAndGo(eventId: number, p: { id: number; linkKey: string }): Promise<never> {
+  const tok = linkToken(p);
+  (await cookies()).set(deviceCookie(eventId), tok, {
+    httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/santa", maxAge: 60 * 60 * 24 * 60,
+  });
+  redirect(`/santa/${tok}`);
+}
+
+async function personOn(eventTok: string, pid: number) {
+  const e = await eventFromToken(eventTok);
+  if (!e) redirect(`/santa/e/${encodeURIComponent(eventTok)}`);
+  if (e.status === "closed" || e.status === "cancelled") backToPick(eventTok, null, "This exchange has ended.");
+  const p = await db.query.santaParticipants.findFirst({ where: and(eq(P.id, pid), eq(P.eventId, e.id)) });
+  if (!p || p.rsvp === "removed") backToPick(eventTok, null, "That name isn't on the list. Please talk to HR.");
+  return { e, p };
+}
+
+/** First time: "this is me", and choose a PIN for coming back. */
+export async function claimName(eventTok: string, pid: number, fd: FormData) {
+  const { e, p } = await personOn(eventTok, pid);
+  if (p.claimedAt) backToPick(eventTok, pid, "Someone has already picked this name. Enter the PIN, or talk to HR if it wasn't you.");
+  if (e.status !== "open") backToPick(eventTok, pid, "Names are already drawn. Please ask HR for your personal link.");
+  const pin = String(fd.get("pin") ?? ""), again = String(fd.get("pin2") ?? "");
+  if (fd.get("me") !== "on") backToPick(eventTok, pid, `Please tick the box to confirm you are ${p.name}.`);
+  if (!/^\d{4}$/.test(pin)) backToPick(eventTok, pid, "Your PIN needs to be 4 numbers.");
+  if (pin !== again) backToPick(eventTok, pid, "The two PINs don't match. Please try again.");
+  const [won] = await db.update(P).set({ claimedAt: new Date(), pinHash: await bcrypt.hash(pin, 10), pinFails: 0, lastSeenAt: new Date() })
+    .where(and(eq(P.id, p.id), isNull(P.claimedAt))).returning({ id: P.id, linkKey: P.linkKey });
+  if (!won) backToPick(eventTok, pid, "Someone picked this name a moment ago. Talk to HR if it wasn't you.");
+  await rememberAndGo(e.id, won);
+}
+
+/** Coming back on the shared link: enter your PIN. Five wrong tries locks it until HR resets it. */
+export async function unlockName(eventTok: string, pid: number, fd: FormData) {
+  const { e, p } = await personOn(eventTok, pid);
+  if (!p.claimedAt || !p.pinHash) backToPick(eventTok, pid, "This name hasn't been picked yet.");
+  if (p.pinFails >= MAX_PIN_FAILS) backToPick(eventTok, pid, "Too many wrong PINs. Please ask HR to reset it or send your personal link.");
+  const ok = await bcrypt.compare(String(fd.get("pin") ?? ""), p.pinHash);
+  if (!ok) {
+    await db.update(P).set({ pinFails: sql`${P.pinFails} + 1` }).where(eq(P.id, p.id));
+    const left = MAX_PIN_FAILS - p.pinFails - 1;
+    backToPick(eventTok, pid, left > 0 ? `That PIN isn't right. ${left} ${left === 1 ? "try" : "tries"} left.` : "Too many wrong PINs. Please ask HR to reset it.");
+  }
+  await db.update(P).set({ pinFails: 0, lastSeenAt: new Date() }).where(eq(P.id, p.id));
+  await rememberAndGo(e.id, p);
+}
+
+/** "Not me": forget the name remembered on this phone. */
+export async function forgetDevice(eventTok: string) {
+  const e = await eventFromToken(eventTok);
+  if (e) (await cookies()).delete({ name: deviceCookie(e.id), path: "/santa" });
+  redirect(`/santa/e/${encodeURIComponent(eventTok)}`);
 }

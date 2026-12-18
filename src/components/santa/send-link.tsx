@@ -2,15 +2,16 @@
 import { useState, useTransition } from "react";
 
 /** WhatsApp, email and copy buttons for one person's private link. Tapping any marks the link as sent. */
-export function SendLink({ text, whatsapp, mail, markSent }: {
+export function SendLink({ text, whatsapp, mail, markSent, copyLabel = "Copy message" }: {
   text: string;
   whatsapp: string | null;
   mail: string | null;
-  markSent: () => Promise<void>;
+  markSent?: () => Promise<void>;
+  copyLabel?: string;
 }) {
   const [copied, setCopied] = useState(false);
   const [, start] = useTransition();
-  const sent = () => start(() => markSent());
+  const sent = () => { if (markSent) start(() => markSent()); };
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
@@ -26,7 +27,7 @@ export function SendLink({ text, whatsapp, mail, markSent }: {
     <div className="flex flex-wrap gap-1">
       {whatsapp && <a className={cls} href={whatsapp} target="_blank" rel="noreferrer" onClick={sent}>WhatsApp</a>}
       {mail && <a className={cls} href={mail} onClick={sent}>Email</a>}
-      <button type="button" className={cls} onClick={copy} aria-live="polite">{copied ? "Copied ✓" : "Copy message"}</button>
+      <button type="button" className={cls} onClick={copy} aria-live="polite">{copied ? "Copied ✓" : copyLabel}</button>
     </div>
   );
 }
