@@ -615,3 +615,101 @@ export type EmailTemplate = typeof emailTemplates.$inferSelect;
 export type InterviewFeedback = typeof interviewFeedback.$inferSelect;
 export type HiringTask = typeof hiringTasks.$inferSelect;
 export type CandidateDocument = typeof candidateDocuments.$inferSelect;
+
+// ---- Secret Santa ----------------------------------------------------------
+// Employees take part through a private personal link (no login). HR runs the
+// event but never sees who gives to whom.
+
+export type SantaIdea = { title: string; link?: string; note?: string };
+
+export const santaEvents = pgTable("santa_events", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  instructions: text("instructions"),
+  /** Whole rupees. */
+  budgetMin: integer("budget_min"),
+  budgetMax: integer("budget_max").notNull(),
+  /** office | remote | hybrid */
+  format: text("format").notNull().default("office"),
+  place: text("place"),
+  rsvpDeadline: timestamp("rsvp_deadline", { withTimezone: true }),
+  exchangeAt: timestamp("exchange_at", { withTimezone: true }),
+  /** open | drawn | closed | cancelled */
+  status: text("status").notNull().default("open"),
+  /** off | prefer | require, see src/lib/santa/draw.ts */
+  ruleDepartment: text("rule_department").notNull().default("prefer"),
+  ruleManager: text("rule_manager").notNull().default("off"),
+  ruleMutual: text("rule_mutual").notNull().default("prefer"),
+  /** Try not to repeat pairs from this earlier event. */
+  avoidEventId: integer("avoid_event_id"),
+  /** Show the recipient's department on the gift tag (helps with namesakes). */
+  showDepartment: boolean("show_department").notNull().default(true),
+  /** Short note HR adds to the draw-ready message, e.g. unmet preferences. */
+  drawSummary: text("draw_summary"),
+  drawnAt: timestamp("drawn_at", { withTimezone: true }),
+  createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const santaParticipants = pgTable(
+  "santa_participants",
+  {
+    id: serial("id").primaryKey(),
+    eventId: integer("event_id").notNull().references(() => santaEvents.id, { onDelete: "cascade" }),
+    employeeId: integer("employee_id").references(() => employees.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    department: text("department"),
+    /** Random key behind the personal link; changing it turns off the old link. */
+    linkKey: text("link_key").notNull(),
+    linkSentAt: timestamp("link_sent_at", { withTimezone: true }),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    /** pending | joined | declined */
+    rsvp: text("rsvp").notNull().default("pending"),
+    rsvpAt: timestamp("rsvp_at", { withTimezone: true }),
+    wishlist: jsonb("wishlist").$type<SantaIdea[]>().notNull().default([]),
+    likes: text("likes"),
+    avoid: text("avoid"),
+    dietary: text("dietary"),
+    deliveryNote: text("delivery_note"),
+    wishlistAt: timestamp("wishlist_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("santa_participants_event_employee").on(t.eventId, t.employeeId), index("santa_participants_event").on(t.eventId)],
+);
+
+export const santaExclusions = pgTable("santa_exclusions", {
+  id: serial("id").primaryKey(),
+  eventId: integer("event_id").notNull().references(() => santaEvents.id, { onDelete: "cascade" }),
+  fromId: integer("from_id").notNull().references(() => santaParticipants.id, { onDelete: "cascade" }),
+  toId: integer("to_id").notNull().references(() => santaParticipants.id, { onDelete: "cascade" }),
+  bothWays: boolean("both_ways").notNull().default(true),
+});
+
+export const santaAssignments = pgTable(
+  "santa_assignments",
+  {
+    id: serial("id").primaryKey(),
+    eventId: integer("event_id").notNull().references(() => santaEvents.id, { onDelete: "cascade" }),
+    giverId: integer("giver_id").notNull().references(() => santaParticipants.id, { onDelete: "cascade" }),
+    recipientId: integer("recipient_id").notNull().references(() => santaParticipants.id, { onDelete: "cascade" }),
+    /** Replaced pairings are kept inactive until the event is deleted. */
+    active: boolean("active").notNull().default(true),
+    openedAt: timestamp("opened_at", { withTimezone: true }),
+    /** none | purchased | handed_over */
+    giftStatus: text("gift_status").notNull().default("none"),
+    giftAt: timestamp("gift_at", { withTimezone: true }),
+    receivedAt: timestamp("received_at", { withTimezone: true }),
+    /** Set when a change after the draw gave this Santa a new person. */
+    changedAt: timestamp("changed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("santa_assignments_active_giver").on(t.eventId, t.giverId).where(sql`${t.active}`),
+    uniqueIndex("santa_assignments_active_recipient").on(t.eventId, t.recipientId).where(sql`${t.active}`),
+  ],
+);
+
+export type SantaEvent = typeof santaEvents.$inferSelect;
+export type SantaParticipant = typeof santaParticipants.$inferSelect;
+export type SantaAssignment = typeof santaAssignments.$inferSelect;

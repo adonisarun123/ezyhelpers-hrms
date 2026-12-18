@@ -3,11 +3,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
-  BriefcaseIcon, CalendarIcon, CogIcon, DocIcon, HomeIcon, LogoutIcon, MenuIcon, PlaneIcon, UserIcon, UsersIcon, WalletIcon, XIcon,
+  BriefcaseIcon, CalendarIcon, CogIcon, DocIcon, GiftIcon, HomeIcon, LogoutIcon, MenuIcon, PlaneIcon, UserIcon, UsersIcon, WalletIcon, XIcon,
 } from "./icons";
 import { BrandMark, BrandWordmark } from "./brand";
 
-const ICONS = { home: HomeIcon, users: UsersIcon, calendar: CalendarIcon, plane: PlaneIcon, wallet: WalletIcon, cog: CogIcon, doc: DocIcon, briefcase: BriefcaseIcon };
+const ICONS = { home: HomeIcon, users: UsersIcon, calendar: CalendarIcon, plane: PlaneIcon, wallet: WalletIcon, cog: CogIcon, doc: DocIcon, briefcase: BriefcaseIcon, gift: GiftIcon };
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: number; heading?: boolean };
 
 function isActive(pathname: string, href: string) {
