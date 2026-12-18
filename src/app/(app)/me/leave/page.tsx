@@ -5,7 +5,10 @@ import { Flash } from "@/components/flash";
 import { LeaveForm } from "@/components/leave-form";
 import { LeaveList } from "@/components/leave-list";
 import { requirePermission } from "@/lib/auth";
-import { balances } from "@/lib/leave";
+import { balances, permissionRows } from "@/lib/leave";
+import { PermissionForm } from "@/components/permission-form";
+import { PermissionList } from "@/components/permission-list";
+import { getStatutorySettings } from "@/lib/settings";
 
 export default async function MyLeave({ searchParams }: PageProps<"/me/leave">) {
   const session = await requirePermission("self");
@@ -23,6 +26,8 @@ export default async function MyLeave({ searchParams }: PageProps<"/me/leave">) 
     .where(eq(schema.leaveRequests.employeeId, session.employeeId))
     .orderBy(desc(schema.leaveRequests.fromDate))
     .limit(50);
+  const rules = await getStatutorySettings();
+  const perms = await permissionRows(eq(schema.permissionRequests.employeeId, session.employeeId), { limit: 30 });
   return (
     <div className="space-y-8">
       <div>
@@ -38,6 +43,14 @@ export default async function MyLeave({ searchParams }: PageProps<"/me/leave">) 
       <section className="space-y-3">
         <h2 className="font-semibold">My requests</h2>
         <div className="card p-3"><LeaveList rows={rows} mode="self" /></div>
+      </section>
+      <section className="space-y-3">
+        <h2 className="font-semibold">Ask for permission (a few hours)</h2>
+        <PermissionForm perMonth={rules.permissionsPerMonth} maxMinutes={rules.permissionMaxMinutes} />
+      </section>
+      <section className="space-y-3">
+        <h2 className="font-semibold">My permissions</h2>
+        <div className="card p-3"><PermissionList rows={perms} mode="self" /></div>
       </section>
     </div>
   );

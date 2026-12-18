@@ -5,7 +5,10 @@ import { LeaveForm } from "@/components/leave-form";
 import { LeaveList } from "@/components/leave-list";
 import { requirePermission } from "@/lib/auth";
 import { num1 } from "@/lib/format";
-import { balances } from "@/lib/leave";
+import { balances, permissionRows } from "@/lib/leave";
+import { PermissionForm } from "@/components/permission-form";
+import { PermissionList } from "@/components/permission-list";
+import { getStatutorySettings } from "@/lib/settings";
 
 export default async function LeaveAdmin({ searchParams }: PageProps<"/leave">) {
   await requirePermission("leave");
@@ -27,21 +30,34 @@ export default async function LeaveAdmin({ searchParams }: PageProps<"/leave">) 
     .orderBy(desc(schema.leaveRequests.createdAt))
     .limit(30);
   const { out } = await balances(staff.map((e) => e.id), year);
+  const rules = await getStatutorySettings();
+  const pendingPerm = await permissionRows(eq(schema.permissionRequests.status, "pending"), { oldestFirst: true });
+  const recentPerm = await permissionRows(undefined, { limit: 20 });
 
   return (
     <div className="space-y-8">
       <div>
         <h1 className="text-2xl font-semibold">Leave</h1>
-        <p className="text-sm text-slate-500">Approve requests, record leave for staff without a login, and see balances.</p>
+        <p className="text-sm text-slate-500">Approve leave and permissions, record them for staff without a login, and see balances.</p>
       </div>
       <Flash error={sp.error} ok={sp.ok} />
       <section className="space-y-3">
-        <h2 className="font-semibold">Waiting for approval ({pending.length})</h2>
+        <h2 className="font-semibold">Leave waiting for approval ({pending.length})</h2>
         <div className="card p-3"><LeaveList rows={pending} mode="admin" /></div>
       </section>
+      {pendingPerm.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="font-semibold">Permissions waiting for approval ({pendingPerm.length})</h2>
+          <div className="card p-3"><PermissionList rows={pendingPerm} mode="admin" /></div>
+        </section>
+      )}
       <section className="space-y-3">
         <h2 className="font-semibold">Record leave for an employee</h2>
         <LeaveForm types={types} employees={staff} />
+      </section>
+      <section className="space-y-3">
+        <h2 className="font-semibold">Record a permission (a few hours)</h2>
+        <PermissionForm employees={staff} perMonth={rules.permissionsPerMonth} maxMinutes={rules.permissionMaxMinutes} />
       </section>
       <section className="space-y-3">
         <h2 className="font-semibold">Balances, {year}</h2>
@@ -62,8 +78,12 @@ export default async function LeaveAdmin({ searchParams }: PageProps<"/leave">) 
         </div>
       </section>
       <section className="space-y-3">
-        <h2 className="font-semibold">Recent requests</h2>
+        <h2 className="font-semibold">Recent leave requests</h2>
         <div className="card p-3"><LeaveList rows={recent} mode="admin" /></div>
+      </section>
+      <section className="space-y-3">
+        <h2 className="font-semibold">Recent permissions</h2>
+        <div className="card p-3"><PermissionList rows={recentPerm} mode="admin" /></div>
       </section>
     </div>
   );

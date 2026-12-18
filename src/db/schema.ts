@@ -214,6 +214,10 @@ export const statutorySettings = pgTable("statutory_settings", {
   ptFebruary: integer("pt_february"),
   /** Weekly off days, 0 = Sunday … 6 = Saturday. */
   weeklyOff: integer("weekly_off").array().notNull().default(sql`'{0}'::integer[]`),
+  /** Short permissions (a few hours away) allowed per employee per month; 0 = no limit. */
+  permissionsPerMonth: integer("permissions_per_month").notNull().default(2),
+  /** Longest single permission, in minutes; 0 = no limit. */
+  permissionMaxMinutes: integer("permission_max_minutes").notNull().default(120),
   verifiedBy: text("verified_by"),
   verifiedOn: date("verified_on"),
   // Employer details printed on Form 16 and the 24Q sheet.
@@ -290,7 +294,25 @@ export const leaveRequests = pgTable("leave_requests", {
   fromDate: date("from_date").notNull(),
   toDate: date("to_date").notNull(),
   halfDay: boolean("half_day").notNull().default(false),
+  /** For a half day: "first" (morning) or "second" (afternoon). Null on older requests. */
+  halfDayPart: text("half_day_part"),
   days: doublePrecision("days").notNull(),
+  reason: text("reason"),
+  status: leaveStatusEnum("status").notNull().default("pending"),
+  decidedBy: integer("decided_by").references(() => users.id, { onDelete: "set null" }),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A few hours away during a working day (late arrival, early leaving, an errand). Paid; no leave balance used. */
+export const permissionRequests = pgTable("permission_requests", {
+  id: serial("id").primaryKey(),
+  employeeId: integer("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
+  date: date("date").notNull(),
+  /** "HH:MM", 24-hour, India time. */
+  startTime: text("start_time").notNull(),
+  endTime: text("end_time").notNull(),
+  minutes: integer("minutes").notNull(),
   reason: text("reason"),
   status: leaveStatusEnum("status").notNull().default("pending"),
   decidedBy: integer("decided_by").references(() => users.id, { onDelete: "set null" }),
@@ -361,6 +383,7 @@ export type PayrollRun = typeof payrollRuns.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type LeaveType = typeof leaveTypes.$inferSelect;
 export type LeaveRequest = typeof leaveRequests.$inferSelect;
+export type PermissionRequest = typeof permissionRequests.$inferSelect;
 export type Holiday = typeof holidays.$inferSelect;
 export type StatutorySettings = typeof statutorySettings.$inferSelect;
 export type TaxYear = typeof taxYears.$inferSelect;

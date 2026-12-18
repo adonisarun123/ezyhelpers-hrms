@@ -44,7 +44,7 @@ export async function approvedLeaveDays(
   holidays: Set<string> | ((employeeId: number) => Set<string>),
 ) {
   const holFor = typeof holidays === "function" ? holidays : () => holidays;
-  const out = new Map<number, Map<string, LeaveDay & { code: string }>>();
+  const out = new Map<number, Map<string, LeaveDay & { code: string; part: string | null }>>();
   if (!employeeIds.length) return out;
   const rows = await db
     .select({ r: schema.leaveRequests, paid: schema.leaveTypes.paid, code: schema.leaveTypes.code })
@@ -61,7 +61,7 @@ export async function approvedLeaveDays(
     for (const d of daysBetween(r.fromDate, r.toDate)) {
       if (d < from || d > to) continue;
       if (weeklyOff.includes(weekday(d)) || holFor(r.employeeId).has(d)) continue;
-      m.set(d, { date: d, paid, halfDay: r.halfDay, code });
+      m.set(d, { date: d, paid, halfDay: r.halfDay, code, part: r.halfDayPart });
     }
     out.set(r.employeeId, m);
   }
