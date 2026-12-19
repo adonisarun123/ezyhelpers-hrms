@@ -1,4 +1,4 @@
-import type { OldRegimeRules, StatutoryRules, TaxSlab, TaxYearRules } from "./rules";
+import { ptAmount, type OldRegimeRules, type StatutoryRules, type TaxSlab, type TaxYearRules } from "./rules";
 
 /** Rupees are whole numbers throughout; this rounds to the nearest rupee. */
 const rupee = (n: number) => Math.round(n);
@@ -291,11 +291,8 @@ export function computePayslip(
     esiEmployer = ceilRupee(gross * ESI.employerRate);
   }
 
-  // Karnataka Professional Tax on gross earned this month.
-  let pt = 0;
-  if (salary.ptApplicable && gross >= PT.threshold) {
-    pt = period.month === 2 ? PT.february : PT.monthly;
-  }
+  // Professional Tax on gross earned this month, by the rules of the employee's state.
+  const pt = salary.ptApplicable ? ptAmount(PT, gross, period.month) : 0;
 
   // TDS: project the year, spread the unpaid tax over the months left.
   let tds = 0;
@@ -312,7 +309,7 @@ export function computePayslip(
     const remaining = monthsRemainingInFy(period.month);
     const projectedGross = ytd.grossPaid + gross + fullGross * (remaining - 1);
     // VERIFY: for the old regime, Basic/HRA/PT are annualised from the current salary (12 months).
-    const ptAnnual = salary.ptApplicable && fullGross >= PT.threshold ? PT.monthly * 11 + PT.february : 0;
+    const ptAnnual = salary.ptApplicable ? ptAmount(PT, fullGross, 1) * 11 + ptAmount(PT, fullGross, 2) : 0;
     projectedAnnualTax = taxWorking(
       { gross: projectedGross, basic: salary.basic * 12, hra: salary.hra * 12, professionalTax: ptAnnual, rentMonths: 12 },
       salary.declaration,

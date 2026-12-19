@@ -10,8 +10,10 @@ const money = z.coerce.number().int().min(0).max(10_000_000);
 export const EmployeeSchema = z.object({
   empCode: z.string().trim().min(1, "Employee code is required"),
   name: z.string().trim().min(1, "Name is required"),
-  email: opt,
+  email: opt.refine((v) => v === null || /^\S+@\S+\.\S+$/.test(v), "Official email doesn't look right"),
+  personalEmail: opt.refine((v) => v === null || /^\S+@\S+\.\S+$/.test(v), "Personal email doesn't look right"),
   phone: opt,
+  officialPhone: opt,
   category: z.enum(["office_staff", "field_helper"]),
   payrollStatus: z.enum(["on_payroll", "off_payroll"]),
   status: z.enum(["active", "exited"]),
@@ -28,6 +30,7 @@ export const EmployeeSchema = z.object({
   gender: z.enum(["female", "male", "other"]).nullable().catch(null),
   fatherOrSpouseName: opt,
   address: opt,
+  permanentAddress: opt,
   emergencyContactName: opt,
   emergencyContactPhone: opt,
   pan: opt.refine((v) => v === null || /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(v), "PAN should look like ABCDE1234F"),
@@ -56,7 +59,7 @@ export type EmployeeData = z.infer<typeof EmployeeSchema>;
 export const SECTIONS = {
   job: ["empCode", "name", "designation", "department", "category", "payrollStatus", "dateOfJoining", "dateOfExit"],
   work: ["officeId", "employmentType", "probationEndDate", "workMode", "reportingManagerId"],
-  personal: ["email", "phone", "dateOfBirth", "gender", "fatherOrSpouseName", "address", "emergencyContactName", "emergencyContactPhone"],
+  personal: ["email", "personalEmail", "phone", "officialPhone", "dateOfBirth", "gender", "fatherOrSpouseName", "address", "permanentAddress", "emergencyContactName", "emergencyContactPhone"],
   salary: ["basic", "hra", "medical", "conveyance", "special", "pfApplicable", "esiMode", "ptApplicable", "tdsApplicable", "openingFy", "openingGross", "openingTds"],
   bank: ["pan", "uan", "esiNumber", "bankName", "bankAccount", "bankIfsc"],
 } as const satisfies Record<string, readonly (keyof EmployeeData)[]>;

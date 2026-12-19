@@ -10,8 +10,8 @@ export const IMPORT_COLUMNS = [
   "Monthly gross salary",
   "Designation",
   "Department",
-  "Email",
-  "Phone",
+  "Official email",
+  "Personal mobile",
   "Date of joining",
   "Date of birth",
   "PAN",
@@ -22,15 +22,19 @@ export const IMPORT_COLUMNS = [
   "Bank IFSC",
   "Gender",
   "Father's or spouse's name",
-  "Address",
+  "Current address",
   "Emergency contact name",
   "Emergency contact number",
+  "Personal email",
+  "Official phone",
+  "Permanent home address",
 ] as const;
 
 export const IMPORT_EXAMPLE = [
   "EH001", "Priya Sharma", "Office staff", "Yes", 30000, "Accounts Executive", "Accounts",
   "priya@example.com", "9876543210", "01-04-2025", "15-08-1995", "ABCDE1234F", "100200300400", "", "HDFC Bank", "123456789012", "HDFC0001234",
   "Female", "Ramesh Sharma", "12, 3rd Cross, Indiranagar, Bengaluru 560038", "Ramesh Sharma", "9876500000",
+  "priya.sharma@gmail.com", "", "45, Gandhi Nagar, Mysuru 570001",
 ];
 
 export type ImportRow = { line: number; data?: EmployeeData; error?: string; code: string; name: string };
@@ -45,6 +49,11 @@ const HEADERS: Record<string, string> = {
   "on payroll": "payroll", payroll: "payroll",
   "monthly gross salary": "gross", "monthly gross": "gross", gross: "gross", salary: "gross",
   designation: "designation", department: "department", email: "email", phone: "phone", mobile: "phone",
+  "official email": "email", "work email": "email", "personal email": "personalEmail",
+  "personal mobile": "phone", "personal phone": "phone", "mobile number": "phone",
+  "official phone": "officialPhone", "official mobile": "officialPhone", "work phone": "officialPhone",
+  "current address": "address", "permanent address": "permanentAddress", "permanent home address": "permanentAddress",
+  "home address": "permanentAddress",
   "date of joining": "dateOfJoining", doj: "dateOfJoining", "joining date": "dateOfJoining",
   "date of birth": "dateOfBirth", dob: "dateOfBirth",
   pan: "pan", "pf number uan": "uan", uan: "uan",
@@ -115,12 +124,13 @@ export function parseImport(table: unknown[][]): { rows: ImportRow[]; unknownHea
     const gender = g.startsWith("f") ? "female" : g.startsWith("m") ? "male" : g ? "other" : null;
 
     const r = EmployeeSchema.safeParse({
-      empCode: code, name, email: text(raw.email), phone: text(raw.phone), category, payrollStatus,
+      empCode: code, name, email: text(raw.email), personalEmail: text(raw.personalEmail),
+      phone: text(raw.phone), officialPhone: text(raw.officialPhone), category, payrollStatus,
       status: "active", designation: text(raw.designation), department: text(raw.department),
       dateOfJoining: doj, dateOfExit: "", dateOfBirth: dob, gender,
       officeId: null, employmentType: "permanent", probationEndDate: "", workMode: "office", reportingManagerId: null,
       fatherOrSpouseName: text(raw.fatherOrSpouseName), address: text(raw.address),
-      emergencyContactName: text(raw.emergencyContactName), emergencyContactPhone: text(raw.emergencyContactPhone),
+      permanentAddress: text(raw.permanentAddress), emergencyContactName: text(raw.emergencyContactName), emergencyContactPhone: text(raw.emergencyContactPhone),
       bankName: text(raw.bankName),
       pan: text(raw.pan).toUpperCase(), uan: text(raw.uan).replace(/\s/g, ""), esiNumber: text(raw.esiNumber),
       bankAccount: text(raw.bankAccount).replace(/\s/g, ""), bankIfsc: text(raw.bankIfsc).toUpperCase(),

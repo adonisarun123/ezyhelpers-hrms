@@ -7,7 +7,9 @@ import { FinalizeButton, PayrollInputs, type InputRow } from "@/components/payro
 import { SubmitButton } from "@/components/submit-button";
 import { CheckIcon, DownloadIcon } from "@/components/icons";
 import { requirePermission } from "@/lib/auth";
-import { monthSummaries } from "@/lib/attendance";
+import { payrollSummaries } from "@/lib/attendance";
+import { payWindow, type MonthSummary } from "@/lib/attendance-calc";
+import { getStatutorySettings } from "@/lib/settings";
 import { categoryLabel, num, num1, periodLabel, rupees } from "@/lib/format";
 import { deleteRunAction, finalizeAction, loadAttendanceLopAction, recalculateAction } from "../actions";
 import { saveChallan } from "../../tax/actions";
@@ -29,6 +31,19 @@ function Step({ n, title, done, active, children, id }: {
   );
 }
 
+const fmtDate = (d: string) =>
+  new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/** Short attendance breakdown shown under each name, e.g. "Present 22 · Absent 2 · Half days 1". */
+function attendanceNote(s: MonthSummary | undefined) {
+  if (!s) return null;
+  const parts: [string, number][] = [
+    ["Present", s.present], ["Absent", s.absent], ["Half days", s.halfDays],
+    ["Paid leave", s.paidLeave], ["Unpaid leave", s.unpaidLeave], ["Not yet joined or left", s.notEmployed],
+  ];
+  return parts.filter(([, n]) => n > 0).map(([l, n]) => `${l} ${n}`).join(" · ");
+}
+
 export default async function PayrollRun({ params, searchParams }: PageProps<"/payroll/[id]">) {
   await requirePermission("payroll");
   const id = Number((await params).id);
@@ -41,16 +56,19 @@ export default async function PayrollRun({ params, searchParams }: PageProps<"/p
   const draft = run.status === "draft";
   const period = periodLabel(run.year, run.month);
 
-  let attendance: Map<number, { lop: number }> = new Map();
+  let attendance: Map<number, MonthSummary> = new Map();
+  const window = payWindow(run.year, run.month, (await getStatutorySettings()).attendanceCutoffDay);
   if (draft && slips.length) {
     const staff = await db.select().from(schema.employees);
     const ids = new Set(slips.map((s) => s.employeeId));
-    attendance = await monthSummaries(staff.filter((e) => ids.has(e.id)), run.year, run.month);
+    attendance = (await payrollSummaries(staff.filter((e) => ids.has(e.id)), run.year, run.month)).summaries;
   }
+  const windowLabel = `${fmtDate(window.first)} to ${fmtDate(window.last)}`;
 
   const rows: InputRow[] = slips.map((s) => ({
     employeeId: s.employeeId, name: s.name, code: s.empCode, category: categoryLabel(s.category),
     daysInMonth: s.daysInMonth, lop: s.lopDays, attendanceLop: attendance.get(s.employeeId)?.lop ?? null,
+    attendanceNote: attendanceNote(attendance.get(s.employeeId)),
     incentive: s.incentive, reimbursement: s.reimbursement, recovery: s.recovery, note: s.extrasNote ?? "",
   }));
 
@@ -65,7 +83,7 @@ export default async function PayrollRun({ params, searchParams }: PageProps<"/p
     ["Total gross pay", sum((s) => s.gross), "Salary earned before deductions"],
     ["PF to deposit", sum((s) => s.pfEmployee + s.pfEmployerEps + s.pfEmployerEpf + s.edli + s.pfAdmin), "Employee + employer share, with EDLI and admin"],
     ["ESI to deposit", sum((s) => s.esiEmployee + s.esiEmployer), "Employee + employer share"],
-    ["Professional tax", sum((s) => s.pt), "Pay to Karnataka PT"],
+    ["Professional tax", sum((s) => s.pt), "Pay to each state (by office)"],
     ["TDS to deposit", sum((s) => s.tds), "Income tax deducted"],
   ];
 
@@ -99,8 +117,9 @@ export default async function PayrollRun({ params, searchParams }: PageProps<"/p
       {draft && (
         <Step n={1} title="Enter this month's changes" active>
           <p className="px-5 pt-4 text-sm text-slate-600">
-            Unpaid days are filled in from <a className="text-brand-700 underline" href="/attendance">attendance</a> and
-            approved leave. Change a number only if you need to. Add any bonus, reimbursement or advance recovery for
+            Salary follows attendance. Unpaid days are filled in from <a className="text-brand-700 underline" href="/attendance">attendance</a> and
+            approved leave for <strong>{windowLabel}</strong> (change this period under Settings, Holidays and weekly off). Absent and
+            unpaid leave days count as 1, half days as 0.5, and days before joining or after leaving are not paid. Change a number only if you need to. Add any bonus, reimbursement or advance recovery for
             this month, leave the rest blank, then press <strong>Save and calculate</strong>.
           </p>
           {rows.length ? (

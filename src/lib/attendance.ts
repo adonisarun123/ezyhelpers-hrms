@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Employee } from "@/db/schema";
-import { classifyDay, summarize, type DayInput, type DayKind, type LeaveDay, type MonthSummary } from "./attendance-calc";
+import { classifyDay, payWindow, payrollSummary, summarize, type DayInput, type DayKind, type LeaveDay, type MonthSummary } from "./attendance-calc";
 import { daysBetween, monthBounds, weekday } from "./dates";
 import { getStatutorySettings } from "./settings";
 
@@ -104,6 +104,35 @@ export async function monthSummaries(staff: Employee[], year: number, month: num
     out.set(e.id, summarize(first, last, x));
   }
   return out;
+}
+
+/**
+ * Attendance totals for a month's pay, using the attendance period set in
+ * Settings (calendar month, or e.g. 26th to 25th). `lop` is the unpaid days.
+ */
+export async function payrollSummaries(staff: Employee[], year: number, month: number) {
+  const s = await getStatutorySettings();
+  const window = payWindow(year, month, s.attendanceCutoffDay);
+  const monthRange = monthBounds(year, month);
+  const from = window.first < monthRange.first ? window.first : monthRange.first;
+  const to = window.last > monthRange.last ? window.last : monthRange.last;
+  const ids = staff.map((e) => e.id);
+  const cal = await calendarContext(from, to);
+  const officeOf = new Map(staff.map((e) => [e.id, e.officeId]));
+  const leaves = await approvedLeaveDays(ids, from, to, cal.weeklyOff, (id) => cal.holidaysFor(officeOf.get(id)));
+  const marks = await attendanceMarks(ids, from, to);
+  const out = new Map<number, MonthSummary>();
+  for (const e of staff) {
+    out.set(e.id, payrollSummary(window, monthRange, {
+      marks: marks.get(e.id) ?? new Map(),
+      leaves: leaves.get(e.id) ?? new Map(),
+      holidays: cal.holidaysFor(e.officeId),
+      weeklyOff: cal.weeklyOff,
+      dateOfJoining: e.dateOfJoining,
+      dateOfExit: e.dateOfExit,
+    }));
+  }
+  return { window, summaries: out };
 }
 
 export type DayCell = { date: string; kind: DayKind; holiday?: string; leaveCode?: string; future: boolean };

@@ -19,11 +19,12 @@ import { getStatutorySettings } from "@/lib/settings";
 import { missingDetails, type MissingItem } from "@/lib/profile";
 import type { Section } from "@/lib/employee-schema";
 import { categoryLabel, periodLabel, rupees } from "@/lib/format";
-import { setFinalPayHold, setPortalAccess, undoExit, updateEmployeeSection } from "../actions";
+import { deleteEmployeeDocument, setFinalPayHold, setPortalAccess, undoExit, updateEmployeeSection, uploadEmployeeDocument } from "../actions";
+import { DOC_KINDS, type DocKind } from "@/lib/employee-docs";
 
 const TABS = [
   ["overview", "Overview"], ["work", "Work status"], ["salary", "Salary"], ["bank", "Bank and IDs"], ["personal", "Personal"],
-  ["job", "Job"], ["payslips", "Payslips"], ["login", "Login"],
+  ["job", "Job"], ["documents", "Documents"], ["payslips", "Payslips"], ["login", "Login"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
@@ -125,6 +126,16 @@ export default async function EmployeeProfile({ params, searchParams }: PageProp
     .where(eq(schema.payslips.employeeId, id))
     .orderBy(desc(schema.payrollRuns.year), desc(schema.payrollRuns.month)) : [];
 
+  const docs = tab === "documents" ? await db
+    .select({ id: schema.employeeDocuments.id, kind: schema.employeeDocuments.kind, fileName: schema.employeeDocuments.fileName,
+      size: schema.employeeDocuments.size, note: schema.employeeDocuments.note, uploadedBy: schema.employeeDocuments.uploadedBy,
+      createdAt: schema.employeeDocuments.createdAt })
+    .from(schema.employeeDocuments).where(eq(schema.employeeDocuments.employeeId, id))
+    .orderBy(desc(schema.employeeDocuments.createdAt)) : [];
+  const settlement = e.status === "exited"
+    ? await db.query.finalSettlements.findFirst({ where: eq(schema.finalSettlements.employeeId, id), columns: { status: true } })
+    : null;
+
   return (
     <div className="space-y-6">
       <Link href="/employees" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700">
@@ -188,6 +199,9 @@ export default async function EmployeeProfile({ params, searchParams }: PageProp
               {e.holdFinalPay && <p className="mt-2 text-sm font-medium text-red-700">Final salary is on hold and is left out of payroll.</p>}
             </div>
             <div className="flex flex-wrap gap-2">
+              <Link href={`/employees/${id}/settlement`} className="btn">
+                {settlement?.status === "final" ? "View final settlement" : settlement ? "Continue final settlement" : "Work out final settlement"}
+              </Link>
               <form action={setFinalPayHold.bind(null, id, !e.holdFinalPay)}>
                 <SubmitButton className="btn-secondary" pendingText="Saving…">{e.holdFinalPay ? "Release final pay" : "Hold final pay"}</SubmitButton>
               </form>
@@ -290,9 +304,11 @@ export default async function EmployeeProfile({ params, searchParams }: PageProp
               ["PAN", e.pan], ["PF number (UAN)", e.uan], ["ESI number", e.esiNumber],
             ]} />
             <SummaryCard id={id} title="Personal and contact" tab="personal" missing={missing} items={[
-              ["Mobile", e.phone, "Mobile number"], ["Email", e.email], ["Date of birth", fmtDate(e.dateOfBirth)],
+              ["Official email", e.email], ["Personal email", e.personalEmail],
+              ["Official phone", e.officialPhone], ["Personal mobile", e.phone, "Mobile number"], ["Date of birth", fmtDate(e.dateOfBirth)],
               ["Gender", e.gender ? e.gender[0].toUpperCase() + e.gender.slice(1) : null],
-              ["Father's or spouse's name", e.fatherOrSpouseName], ["Address", e.address],
+              ["Father's or spouse's name", e.fatherOrSpouseName], ["Current address", e.address, "Address"],
+              ["Permanent home address", e.permanentAddress, "Permanent home address"],
               ["Emergency contact", [e.emergencyContactName, e.emergencyContactPhone].filter(Boolean).join(", ")],
             ]} />
             <SummaryCard id={id} title="Job" tab="job" missing={missing} items={[
@@ -323,6 +339,59 @@ export default async function EmployeeProfile({ params, searchParams }: PageProp
       )}
       {tab === "personal" && <SectionForm e={e} section="personal"><PersonalFields e={e} /></SectionForm>}
       {tab === "job" && <SectionForm e={e} section="job"><JobFields e={e} /></SectionForm>}
+
+      {tab === "documents" && (
+        <section className="card overflow-x-auto">
+          <form action={uploadEmployeeDocument.bind(null, id)} className="flex flex-wrap items-end gap-3 border-b border-slate-100 p-5">
+            <div>
+              <label className="label" htmlFor="kind">Document</label>
+              <select className="input" id="kind" name="kind" required defaultValue="">
+                <option value="" disabled>Choose…</option>
+                {Object.entries(DOC_KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="label" htmlFor="file">File (PDF, photo or Word, up to 4 MB)</label>
+              <input className="input" id="file" name="file" type="file" required accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx" />
+            </div>
+            <div className="grow">
+              <label className="label" htmlFor="note">Note (optional)</label>
+              <input className="input" id="note" name="note" maxLength={200} placeholder="e.g. 10th marksheet" />
+            </div>
+            <SubmitButton pendingText="Uploading…">Upload</SubmitButton>
+          </form>
+          {docs.length === 0 ? (
+            <p className="p-8 text-center text-sm text-slate-500">No documents yet. Upload Aadhaar, PAN, letters and certificates here so they are all in one place.</p>
+          ) : (
+            <table className="table">
+              <thead><tr><th>Document</th><th>File</th><th>Added</th><th></th></tr></thead>
+              <tbody>
+                {docs.map((d) => (
+                  <tr key={d.id}>
+                    <td>
+                      <div className="font-medium">{DOC_KINDS[d.kind as DocKind] ?? d.kind}</div>
+                      {d.note && <div className="text-xs text-slate-500">{d.note}</div>}
+                    </td>
+                    <td>
+                      <a className="text-brand-700 hover:underline" href={`/employees/documents/${d.id}`} target="_blank" rel="noreferrer">{d.fileName}</a>
+                      <div className="text-xs text-slate-500">{Math.max(1, Math.round(d.size / 1024))} KB</div>
+                    </td>
+                    <td className="text-sm text-slate-600">
+                      {d.createdAt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}
+                      {d.uploadedBy && <div className="text-xs text-slate-500">by {d.uploadedBy}</div>}
+                    </td>
+                    <td className="text-right">
+                      <form action={deleteEmployeeDocument.bind(null, d.id)}>
+                        <SubmitButton className="text-sm text-red-700 hover:underline" pendingText="Removing…" confirm="Remove this document? It can't be brought back.">Remove</SubmitButton>
+                      </form>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
 
       {tab === "payslips" && (
         <section className="card overflow-x-auto">
