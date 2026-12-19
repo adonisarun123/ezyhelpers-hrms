@@ -57,7 +57,7 @@ export async function createUser(fd: FormData) {
   let id: number;
   try {
     id = await db.transaction(async (tx) => {
-      const [row] = await tx.insert(schema.users).values({ ...fields(u), passwordHash }).returning({ id: schema.users.id });
+      const [row] = await tx.insert(schema.users).values({ ...fields(u), passwordHash, mustChangePassword: true }).returning({ id: schema.users.id });
       await saveTeam(tx, row.id, u.team);
       return row.id;
     });
@@ -67,7 +67,7 @@ export async function createUser(fd: FormData) {
   }
   await audit("create", "user", u.email, `Added user ${u.email} as ${roleLabels(u.roles)}`, { team: u.team.length });
   revalidatePath("/settings/users");
-  go(`/settings/users/${id}`, `ok=${encodeURIComponent(`${u.name ?? u.email} added. Share the email and first password with them; they can change it under Account.`)}`);
+  go(`/settings/users/${id}`, `ok=${encodeURIComponent(`${u.name ?? u.email} added. Share the email and first password with them; they will be asked to set their own when they first sign in.`)}`);
 }
 
 export async function updateUser(id: number, fd: FormData) {
@@ -114,9 +114,9 @@ export async function resetPassword(id: number, fd: FormData) {
   if (denied) fail(path, denied);
   const password = String(fd.get("password") ?? "");
   if (password.length < 8) fail(path, "The new password must be at least 8 characters.");
-  await db.update(schema.users).set({ passwordHash: await hashPassword(password) }).where(eq(schema.users.id, id));
+  await db.update(schema.users).set({ passwordHash: await hashPassword(password), mustChangePassword: true }).where(eq(schema.users.id, id));
   await audit("update", "user", user.email, `Reset the password for ${user.email}`);
-  go(path, "ok=Password+reset.+Share+it+with+them+privately.");
+  go(path, "ok=Password+reset.+Share+it+with+them+privately.+They+must+set+their+own+when+they+next+sign+in.");
 }
 
 export async function setUserActive(id: number, active: boolean) {

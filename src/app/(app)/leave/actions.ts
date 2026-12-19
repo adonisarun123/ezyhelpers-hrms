@@ -66,9 +66,11 @@ export async function applyLeave(fd: FormData) {
 }
 
 /** HR approves anyone's leave; a manager approves leave for their own team (from /team). */
-export async function decideLeave(id: number, approve: boolean, from: "leave" | "team" = "leave") {
+export async function decideLeave(id: number, approve: boolean, from: "leave" | "team" = "leave", fd?: FormData) {
   const session = await requireSession();
   const path = from === "team" ? "/team" : "/leave";
+  const note = String(fd?.get("note") ?? "").trim().slice(0, 500) || null;
+  if (!approve && !note) back(path, "error=" + encodeURIComponent("Add a remark so they know why it was rejected"));
   const req = await db.query.leaveRequests.findFirst({ where: eq(schema.leaveRequests.id, id) });
   if (!req || req.status !== "pending") back(path, "error=That+request+is+no+longer+pending");
   const mayDecide = allowed(session, "leave")
@@ -78,11 +80,12 @@ export async function decideLeave(id: number, approve: boolean, from: "leave" | 
     back(path, "error=It+overlaps+leave+that+is+already+approved");
   }
   await db.update(schema.leaveRequests)
-    .set({ status: approve ? "approved" : "rejected", decidedBy: session.userId, decidedAt: new Date() })
+    .set({ status: approve ? "approved" : "rejected", decidedBy: session.userId, decidedAt: new Date(), decisionNote: note })
     .where(and(eq(schema.leaveRequests.id, id), eq(schema.leaveRequests.status, "pending")));
   await audit(approve ? "approve" : "reject", "leave", id, `${approve ? "Approved" : "Rejected"} leave request #${id} (${req.fromDate} to ${req.toDate})`);
   revalidatePath("/leave");
   revalidatePath("/team");
+  revalidatePath("/me/leave");
   back(path, approve ? "ok=Approved" : "ok=Rejected");
 }
 

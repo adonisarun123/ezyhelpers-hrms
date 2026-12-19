@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gte, inArray, lte, ne, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, ne, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { LeaveType } from "@/db/schema";
 import { timeLabel } from "./permission-calc";
@@ -39,12 +39,33 @@ export async function overlapping(employeeId: number, from: string, to: string, 
   return rows;
 }
 
+/** Who decided a request: their name, else their login email. Needs a left join on users. */
+const deciderName = sql<string | null>`coalesce(${schema.users.name}, ${schema.users.email})`;
+
+/**
+ * Leave requests with type, employee and decider names. Order: "start" (latest
+ * start date first, default), "oldest" (earliest start first) or "recent" (newest request first).
+ */
+export async function leaveRows(where: SQL | undefined, opts: { limit?: number; order?: "start" | "oldest" | "recent" } = {}) {
+  const q = db
+    .select({ r: schema.leaveRequests, typeName: schema.leaveTypes.name, empName: schema.employees.name, empCode: schema.employees.empCode, deciderName })
+    .from(schema.leaveRequests)
+    .innerJoin(schema.leaveTypes, eq(schema.leaveRequests.leaveTypeId, schema.leaveTypes.id))
+    .innerJoin(schema.employees, eq(schema.leaveRequests.employeeId, schema.employees.id))
+    .leftJoin(schema.users, eq(schema.leaveRequests.decidedBy, schema.users.id))
+    .where(where)
+    .orderBy(opts.order === "oldest" ? asc(schema.leaveRequests.fromDate)
+      : opts.order === "recent" ? desc(schema.leaveRequests.createdAt) : desc(schema.leaveRequests.fromDate));
+  return opts.limit ? q.limit(opts.limit) : q;
+}
+
 /** Permission requests with the employee's name, newest first unless `oldestFirst`. */
 export async function permissionRows(where: SQL | undefined, opts: { limit?: number; oldestFirst?: boolean } = {}) {
   const q = db
-    .select({ p: schema.permissionRequests, empName: schema.employees.name, empCode: schema.employees.empCode })
+    .select({ p: schema.permissionRequests, empName: schema.employees.name, empCode: schema.employees.empCode, deciderName })
     .from(schema.permissionRequests)
     .innerJoin(schema.employees, eq(schema.permissionRequests.employeeId, schema.employees.id))
+    .leftJoin(schema.users, eq(schema.permissionRequests.decidedBy, schema.users.id))
     .where(where)
     .orderBy(opts.oldestFirst ? asc(schema.permissionRequests.date) : desc(schema.permissionRequests.createdAt));
   return opts.limit ? q.limit(opts.limit) : q;

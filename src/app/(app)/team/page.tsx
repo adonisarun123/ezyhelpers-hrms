@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Flash } from "@/components/flash";
 import { LeaveList } from "@/components/leave-list";
 import { PermissionList } from "@/components/permission-list";
-import { permissionRows, permissionsOn } from "@/lib/leave";
+import { leaveRows, permissionRows, permissionsOn } from "@/lib/leave";
 import { EmptyState, PageHeader } from "@/components/page-header";
 import { requirePermission } from "@/lib/auth";
 import { approvedLeaveDays, attendanceMarks, calendarContext } from "@/lib/attendance";
@@ -29,21 +29,16 @@ export default async function Team({ searchParams }: PageProps<"/team">) {
     return (
       <div>
         <PageHeader title="My team" />
-        <div className="card"><EmptyState title="No one in your team yet">Ask an admin to add your team members under Settings, Users and roles.</EmptyState></div>
+        <div className="card"><EmptyState title="No one in your team yet">Your team is everyone whose profile says they report to you, plus anyone HR picks for you under Settings, Users and roles.</EmptyState></div>
       </div>
     );
   }
 
   const members = await db.select().from(schema.employees)
     .where(and(inArray(schema.employees.id, ids), eq(schema.employees.status, "active"))).orderBy(asc(schema.employees.name));
-  const leaveCols = { r: schema.leaveRequests, typeName: schema.leaveTypes.name, empName: schema.employees.name, empCode: schema.employees.empCode };
-  const joined = () => db.select(leaveCols).from(schema.leaveRequests)
-    .innerJoin(schema.leaveTypes, eq(schema.leaveRequests.leaveTypeId, schema.leaveTypes.id))
-    .innerJoin(schema.employees, eq(schema.leaveRequests.employeeId, schema.employees.id));
   const [pending, recent, cal, marks, checkins] = await Promise.all([
-    joined().where(and(inArray(schema.leaveRequests.employeeId, ids), eq(schema.leaveRequests.status, "pending"))).orderBy(asc(schema.leaveRequests.fromDate)),
-    joined().where(and(inArray(schema.leaveRequests.employeeId, ids), inArray(schema.leaveRequests.status, ["approved", "rejected", "cancelled"])))
-      .orderBy(desc(schema.leaveRequests.createdAt)).limit(15),
+    leaveRows(and(inArray(schema.leaveRequests.employeeId, ids), eq(schema.leaveRequests.status, "pending")), { order: "oldest" }),
+    leaveRows(and(inArray(schema.leaveRequests.employeeId, ids), inArray(schema.leaveRequests.status, ["approved", "rejected", "cancelled"])), { order: "recent", limit: 15 }),
     calendarContext(date, date),
     attendanceMarks(ids, date, date),
     db.select().from(schema.attendance).where(and(inArray(schema.attendance.employeeId, ids), eq(schema.attendance.date, date))),

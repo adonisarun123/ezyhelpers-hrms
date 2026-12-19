@@ -1,11 +1,11 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Flash } from "@/components/flash";
 import { LeaveForm } from "@/components/leave-form";
 import { LeaveList } from "@/components/leave-list";
 import { requirePermission } from "@/lib/auth";
 import { num1 } from "@/lib/format";
-import { balances, permissionRows } from "@/lib/leave";
+import { balances, leaveRows, permissionRows } from "@/lib/leave";
 import { PermissionForm } from "@/components/permission-form";
 import { PermissionList } from "@/components/permission-list";
 import { getStatutorySettings } from "@/lib/settings";
@@ -16,19 +16,8 @@ export default async function LeaveAdmin({ searchParams }: PageProps<"/leave">) 
   const year = new Date().getUTCFullYear();
   const staff = await db.select().from(schema.employees).where(eq(schema.employees.status, "active")).orderBy(asc(schema.employees.empCode));
   const types = await db.select().from(schema.leaveTypes).where(eq(schema.leaveTypes.active, true)).orderBy(asc(schema.leaveTypes.code));
-  const base = db
-    .select({ r: schema.leaveRequests, typeName: schema.leaveTypes.name, empName: schema.employees.name, empCode: schema.employees.empCode })
-    .from(schema.leaveRequests)
-    .innerJoin(schema.leaveTypes, eq(schema.leaveRequests.leaveTypeId, schema.leaveTypes.id))
-    .innerJoin(schema.employees, eq(schema.leaveRequests.employeeId, schema.employees.id));
-  const pending = await base.where(eq(schema.leaveRequests.status, "pending")).orderBy(asc(schema.leaveRequests.fromDate));
-  const recent = await db
-    .select({ r: schema.leaveRequests, typeName: schema.leaveTypes.name, empName: schema.employees.name, empCode: schema.employees.empCode })
-    .from(schema.leaveRequests)
-    .innerJoin(schema.leaveTypes, eq(schema.leaveRequests.leaveTypeId, schema.leaveTypes.id))
-    .innerJoin(schema.employees, eq(schema.leaveRequests.employeeId, schema.employees.id))
-    .orderBy(desc(schema.leaveRequests.createdAt))
-    .limit(30);
+  const pending = await leaveRows(eq(schema.leaveRequests.status, "pending"), { order: "oldest" });
+  const recent = await leaveRows(undefined, { order: "recent", limit: 30 });
   const { out } = await balances(staff.map((e) => e.id), year);
   const rules = await getStatutorySettings();
   const pendingPerm = await permissionRows(eq(schema.permissionRequests.status, "pending"), { oldestFirst: true });

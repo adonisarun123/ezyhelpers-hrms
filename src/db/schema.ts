@@ -113,6 +113,8 @@ export const users = pgTable("users", {
   active: boolean("active").notNull().default(true),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
   employeeId: integer("employee_id").references(() => employees.id, { onDelete: "set null" }),
+  /** Set when HR gives a first or reset password: they must pick their own before using the app. */
+  mustChangePassword: boolean("must_change_password").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -312,6 +314,8 @@ export const leaveRequests = pgTable("leave_requests", {
   status: leaveStatusEnum("status").notNull().default("pending"),
   decidedBy: integer("decided_by").references(() => users.id, { onDelete: "set null" }),
   decidedAt: timestamp("decided_at", { withTimezone: true }),
+  /** Remark from whoever approved, rejected or cancelled it; the employee sees it. */
+  decisionNote: text("decision_note"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -328,6 +332,8 @@ export const permissionRequests = pgTable("permission_requests", {
   status: leaveStatusEnum("status").notNull().default("pending"),
   decidedBy: integer("decided_by").references(() => users.id, { onDelete: "set null" }),
   decidedAt: timestamp("decided_at", { withTimezone: true }),
+  /** Remark from whoever approved, rejected or cancelled it; the employee sees it. */
+  decisionNote: text("decision_note"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

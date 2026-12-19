@@ -55,6 +55,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     if (!solo) items.push({ href: "", label: "Me", icon: "home", heading: true });
     items.push(
       { href: "/me", label: solo ? "Home" : "My home", icon: "home" },
+      { href: "/me/profile", label: "My profile", icon: "users" },
       { href: "/me/leave", label: "My leave", icon: "plane" },
       { href: "/me/tax", label: "My tax", icon: "doc" },
     );
