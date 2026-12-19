@@ -19,8 +19,9 @@ import { getStatutorySettings } from "@/lib/settings";
 import { missingDetails, type MissingItem } from "@/lib/profile";
 import type { Section } from "@/lib/employee-schema";
 import { categoryLabel, periodLabel, rupees } from "@/lib/format";
-import { deleteEmployeeDocument, setFinalPayHold, setPortalAccess, undoExit, updateEmployeeSection, uploadEmployeeDocument } from "../actions";
-import { DOC_KINDS, type DocKind } from "@/lib/employee-docs";
+import { addPagesToDocument, deleteEmployeeDocument, setFinalPayHold, setPortalAccess, undoExit, updateEmployeeSection, uploadEmployeeDocument } from "../actions";
+import { DOC_KINDS, canCombine, type DocKind } from "@/lib/employee-docs";
+import { DocFilesForm } from "@/components/doc-files-form";
 
 const TABS = [
   ["overview", "Overview"], ["work", "Work status"], ["salary", "Salary"], ["bank", "Bank and IDs"], ["personal", "Personal"],
@@ -128,7 +129,7 @@ export default async function EmployeeProfile({ params, searchParams }: PageProp
 
   const docs = tab === "documents" ? await db
     .select({ id: schema.employeeDocuments.id, kind: schema.employeeDocuments.kind, fileName: schema.employeeDocuments.fileName,
-      size: schema.employeeDocuments.size, note: schema.employeeDocuments.note, uploadedBy: schema.employeeDocuments.uploadedBy,
+      size: schema.employeeDocuments.size, mimeType: schema.employeeDocuments.mimeType, note: schema.employeeDocuments.note, uploadedBy: schema.employeeDocuments.uploadedBy,
       createdAt: schema.employeeDocuments.createdAt })
     .from(schema.employeeDocuments).where(eq(schema.employeeDocuments.employeeId, id))
     .orderBy(desc(schema.employeeDocuments.createdAt)) : [];
@@ -342,24 +343,25 @@ export default async function EmployeeProfile({ params, searchParams }: PageProp
 
       {tab === "documents" && (
         <section className="card overflow-x-auto">
-          <form action={uploadEmployeeDocument.bind(null, id)} className="flex flex-wrap items-end gap-3 border-b border-slate-100 p-5">
-            <div>
-              <label className="label" htmlFor="kind">Document</label>
-              <select className="input" id="kind" name="kind" required defaultValue="">
-                <option value="" disabled>Choose…</option>
-                {Object.entries(DOC_KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="label" htmlFor="file">File (PDF, photo or Word, up to 4 MB)</label>
-              <input className="input" id="file" name="file" type="file" required accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx" />
-            </div>
-            <div className="grow">
-              <label className="label" htmlFor="note">Note (optional)</label>
-              <input className="input" id="note" name="note" maxLength={200} placeholder="e.g. 10th marksheet" />
-            </div>
-            <SubmitButton pendingText="Uploading…">Upload</SubmitButton>
-          </form>
+          <div className="border-b border-slate-100 p-5">
+            <DocFilesForm action={uploadEmployeeDocument.bind(null, id)} submitLabel="Upload">
+              <div>
+                <label className="label" htmlFor="kind">Document</label>
+                <select className="input" id="kind" name="kind" required defaultValue="">
+                  <option value="" disabled>Choose…</option>
+                  {Object.entries(DOC_KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </select>
+              </div>
+              <div className="grow">
+                <label className="label" htmlFor="note">Note (optional)</label>
+                <input className="input" id="note" name="note" maxLength={200} placeholder="e.g. Apr to Jun 2026, or 10th and 12th marksheets" />
+              </div>
+            </DocFilesForm>
+            <p className="mt-2 text-xs text-slate-500">
+              Pick several files at once (Aadhaar front and back, a few months of payslips, all certificates) and they are joined into one PDF.
+              Up to 4 MB per upload; photos are shrunk automatically.
+            </p>
+          </div>
           {docs.length === 0 ? (
             <p className="p-8 text-center text-sm text-slate-500">No documents yet. Upload Aadhaar, PAN, letters and certificates here so they are all in one place.</p>
           ) : (
@@ -381,6 +383,14 @@ export default async function EmployeeProfile({ params, searchParams }: PageProp
                       {d.uploadedBy && <div className="text-xs text-slate-500">by {d.uploadedBy}</div>}
                     </td>
                     <td className="text-right">
+                      {canCombine(d.mimeType) && (
+                        <details className="mb-1 inline-block text-left">
+                          <summary className="cursor-pointer text-sm text-brand-700 hover:underline">Add pages</summary>
+                          <div className="mt-2 w-80">
+                            <DocFilesForm action={addPagesToDocument.bind(null, d.id)} submitLabel="Add" compact />
+                          </div>
+                        </details>
+                      )}
                       <form action={deleteEmployeeDocument.bind(null, d.id)}>
                         <SubmitButton className="text-sm text-red-700 hover:underline" pendingText="Removing…" confirm="Remove this document? It can't be brought back.">Remove</SubmitButton>
                       </form>

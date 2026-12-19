@@ -7,7 +7,8 @@ import { EXIT_REASONS, EmployeeSchema, SECTIONS, type ExitReason, type Section }
 import { isIsoDate } from "@/lib/dates";
 import { db, schema } from "@/db";
 import { hashPassword, requirePermission } from "@/lib/auth";
-import { DOC_KINDS, MAX_EMPLOYEE_DOC_BYTES, docMimeType, type DocKind } from "@/lib/employee-docs";
+import { DOC_KINDS, MAX_COMBINED_DOC_BYTES, MAX_EMPLOYEE_DOC_BYTES, canCombine, docMimeType, type DocKind } from "@/lib/employee-docs";
+import { combineToPdf, type DocPart } from "@/lib/doc-combine";
 
 function raw(fd: FormData): Record<string, unknown> {
   const get = (k: string) => String(fd.get(k) ?? "");
@@ -215,28 +216,90 @@ export async function setFinalPayHold(id: number, hold: boolean) {
   redirect(`/employees/${id}?ok=${encodeURIComponent(hold ? "Final pay is on hold" : "Final pay released; it will be in the next payroll you calculate")}`);
 }
 
-/** Stores a file (ID proof, letter, certificate) on the employee's record. */
+/** Reads the uploaded files, checking type and total size. Returns an error message instead when something is wrong. */
+async function readUploads(fd: FormData): Promise<DocPart[] | string> {
+  const files = fd.getAll("file").filter((f): f is File => f instanceof File && f.size > 0);
+  if (!files.length) return "Choose at least one file to upload.";
+  if (files.length > 20) return "Upload up to 20 files at a time.";
+  const total = files.reduce((a, f) => a + f.size, 0);
+  if (total > MAX_EMPLOYEE_DOC_BYTES) return "The files add up to more than 4 MB. Upload fewer at a time, or scan them at a lower quality.";
+  const parts: DocPart[] = [];
+  for (const f of files) {
+    const mime = docMimeType(f.name);
+    if (!mime) return `${f.name}: upload a PDF, photo (JPG, PNG, WebP) or Word file.`;
+    parts.push({ name: f.name.slice(0, 200), mime, bytes: new Uint8Array(await f.arrayBuffer()) });
+  }
+  if (parts.length > 1) {
+    const bad = parts.find((p) => !canCombine(p.mime));
+    if (bad) return `${bad.name} can't be joined with other files. Several files are joined into one PDF, so use PDFs or JPG/PNG photos, or upload ${bad.name} on its own.`;
+  }
+  return parts;
+}
+
+/**
+ * Stores a document on the employee's record. Several files (Aadhaar front and
+ * back, a set of payslips, all education certificates) are joined into one PDF.
+ */
 export async function uploadEmployeeDocument(id: number, fd: FormData) {
   const session = await requirePermission("employees");
   const path = `/employees/${id}?tab=documents`;
+  const fail = (m: string): never => redirect(`${path}&error=${encodeURIComponent(m)}`);
   const kind = String(fd.get("kind") ?? "");
-  const file = fd.get("file");
   const note = String(fd.get("note") ?? "").trim().slice(0, 200) || null;
-  if (!(kind in DOC_KINDS)) redirect(`${path}&error=${encodeURIComponent("Pick what kind of document this is.")}`);
-  if (!(file instanceof File) || file.size === 0) redirect(`${path}&error=${encodeURIComponent("Choose a file to upload.")}`);
-  const f = file as File;
-  const mime = docMimeType(f.name);
-  if (!mime) redirect(`${path}&error=${encodeURIComponent("Upload a PDF, photo (JPG, PNG, WebP) or Word file.")}`);
-  if (f.size > MAX_EMPLOYEE_DOC_BYTES) redirect(`${path}&error=${encodeURIComponent("The file is bigger than 4 MB. Scan it at a lower quality or as a PDF.")}`);
+  if (!(kind in DOC_KINDS)) fail("Pick what kind of document this is.");
+  const parts = await readUploads(fd);
+  if (typeof parts === "string") fail(parts);
+  const list = parts as DocPart[];
   const e = await db.query.employees.findFirst({ where: eq(schema.employees.id, id) });
   if (!e) redirect("/employees");
+  const label = DOC_KINDS[kind as DocKind];
+  let stored = { fileName: list[0].name, mimeType: list[0].mime, bytes: list[0].bytes };
+  if (list.length > 1) {
+    try {
+      const c = await combineToPdf(list, `${label} - ${e!.name}`);
+      stored = { fileName: `${label.replace(/[^\w ]+/g, "").trim()} - ${e!.empCode}.pdf`, mimeType: "application/pdf", bytes: c.bytes };
+    } catch (err) {
+      fail((err as Error).message);
+    }
+    if (stored.bytes.length > MAX_COMBINED_DOC_BYTES) fail("The joined PDF is over 4 MB. Upload fewer files at a time.");
+  }
   await db.insert(schema.employeeDocuments).values({
-    employeeId: id, kind, fileName: f.name.slice(0, 200), mimeType: mime!, size: f.size,
-    data: Buffer.from(await f.arrayBuffer()), note, uploadedBy: session.name || session.email,
+    employeeId: id, kind, fileName: stored.fileName, mimeType: stored.mimeType, size: stored.bytes.length,
+    data: Buffer.from(stored.bytes), note, uploadedBy: session.name || session.email,
   });
-  await audit("create", "employee_document", e!.empCode, `Uploaded ${DOC_KINDS[kind as DocKind]} for ${e!.name}`, { file: f.name });
+  await audit("create", "employee_document", e!.empCode, `Uploaded ${label} for ${e!.name}`, { files: list.map((p) => p.name) });
   revalidatePath(`/employees/${id}`);
-  redirect(`${path}&ok=${encodeURIComponent("Document uploaded")}`);
+  redirect(`${path}&ok=${encodeURIComponent(list.length > 1 ? `${list.length} files joined into one ${label} PDF` : "Document uploaded")}`);
+}
+
+/** Adds more pages (PDFs or photos) to the end of a document that is a PDF or a photo. */
+export async function addPagesToDocument(docId: number, fd: FormData) {
+  await requirePermission("employees");
+  const d = await db.query.employeeDocuments.findFirst({ where: eq(schema.employeeDocuments.id, docId) });
+  if (!d) redirect("/employees");
+  const path = `/employees/${d!.employeeId}?tab=documents`;
+  const fail = (m: string): never => redirect(`${path}&error=${encodeURIComponent(m)}`);
+  if (!canCombine(d!.mimeType)) fail("Pages can only be added to a PDF or a photo. Upload this as a new document instead.");
+  const parts = await readUploads(fd);
+  if (typeof parts === "string") fail(parts);
+  const list = parts as DocPart[];
+  const bad = list.find((p) => !canCombine(p.mime));
+  if (bad) fail(`${bad.name} can't be added as pages. Use PDFs or JPG/PNG photos.`);
+  const label = DOC_KINDS[d!.kind as DocKind] ?? d!.kind;
+  let bytes: Uint8Array = new Uint8Array();
+  try {
+    bytes = (await combineToPdf([{ name: d!.fileName, mime: d!.mimeType, bytes: new Uint8Array(d!.data) }, ...list], label)).bytes;
+  } catch (err) {
+    fail((err as Error).message);
+  }
+  if (bytes.length > MAX_COMBINED_DOC_BYTES) fail("With these pages the document would be over 4 MB. Upload the extra pages as a separate document.");
+  const fileName = d!.mimeType === "application/pdf" ? d!.fileName : `${d!.fileName.replace(/\.[^.]+$/, "")}.pdf`;
+  await db.update(schema.employeeDocuments)
+    .set({ data: Buffer.from(bytes), size: bytes.length, mimeType: "application/pdf", fileName })
+    .where(eq(schema.employeeDocuments.id, docId));
+  await audit("update", "employee_document", d!.employeeId, `Added ${list.length} file(s) to ${label}`, { files: list.map((p) => p.name) });
+  revalidatePath(`/employees/${d!.employeeId}`);
+  redirect(`${path}&ok=${encodeURIComponent(`Added to ${label}`)}`);
 }
 
 export async function deleteEmployeeDocument(docId: number) {

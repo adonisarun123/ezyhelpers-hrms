@@ -3,9 +3,11 @@ export const DOC_KINDS = {
   aadhaar: "Aadhaar card",
   pan: "PAN card",
   photo: "Photo",
+  resume: "Resume / CV",
   address_proof: "Address proof",
   bank_proof: "Bank proof (cancelled cheque or passbook)",
-  education: "Education certificate",
+  education: "Education certificates",
+  payslip: "Payslips (previous employer)",
   offer_letter: "Offer letter",
   appointment_letter: "Appointment letter",
   experience_letter: "Experience letter",
@@ -14,7 +16,13 @@ export const DOC_KINDS = {
 } as const;
 export type DocKind = keyof typeof DOC_KINDS;
 
+/** One upload, all files together. Vercel caps a request at 4.5 MB. */
 export const MAX_EMPLOYEE_DOC_BYTES = 4 * 1024 * 1024;
+/** A combined document is served in one response, which Vercel also caps at 4.5 MB. */
+export const MAX_COMBINED_DOC_BYTES = 4.3 * 1024 * 1024;
+
+/** Files that can be joined into one PDF. */
+export const canCombine = (mime: string) => mime === "application/pdf" || mime === "image/jpeg" || mime === "image/png";
 
 const TYPES: Record<string, string> = {
   pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
