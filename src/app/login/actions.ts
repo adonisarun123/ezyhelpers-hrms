@@ -20,9 +20,9 @@ export async function loginAction(formData: FormData) {
   const email = String(formData.get("email") ?? "");
   const password = String(formData.get("password") ?? "");
   const ok = await login(email, password);
-  await logSignIn(email, ok);
+  await logSignIn(email, !!ok);
   if (!ok) redirect("/login?error=1");
-  redirect("/");
+  redirect(ok.mustChangePassword ? "/account?first=1" : "/");
 }
 
 export async function logoutAction() {

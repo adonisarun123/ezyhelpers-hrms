@@ -24,7 +24,7 @@ export function PasswordField({ name = "password", label }: { name?: string; lab
           autoComplete="new-password" value={value} onChange={(e) => setValue(e.target.value)} placeholder="8+ characters" />
         <button type="button" className="btn-secondary shrink-0" onClick={() => { setValue(makePassword()); setShow(true); }}>Generate</button>
       </div>
-      <p className="mt-1 text-xs text-slate-500">Share it with the person privately. They can change it under Account after signing in.</p>
+      <p className="mt-1 text-xs text-slate-500">Share it with the person privately. They must set their own password when they first sign in.</p>
     </div>
   );
 }

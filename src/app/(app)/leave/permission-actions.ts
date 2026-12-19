@@ -77,21 +77,24 @@ export async function applyPermission(fd: FormData) {
 }
 
 /** HR decides anyone's permission; a manager decides for their own team (from /team). */
-export async function decidePermission(id: number, approve: boolean, from: "leave" | "team" = "leave") {
+export async function decidePermission(id: number, approve: boolean, from: "leave" | "team" = "leave", fd?: FormData) {
   const session = await requireSession();
   const path = from === "team" ? "/team" : "/leave";
+  const note = String(fd?.get("note") ?? "").trim().slice(0, 500) || null;
+  if (!approve && !note) back(path, "error=" + encodeURIComponent("Add a remark so they know why it was rejected"));
   const req = await db.query.permissionRequests.findFirst({ where: eq(schema.permissionRequests.id, id) });
   if (!req || req.status !== "pending") err(path, "That request is no longer pending");
   const mayDecide = allowed(session, "leave")
     || (allowed(session, "team") && req.employeeId !== session.employeeId && (await isInTeam(session.userId, req.employeeId)));
   if (!mayDecide) err(path, "You cannot decide this request");
   await db.update(schema.permissionRequests)
-    .set({ status: approve ? "approved" : "rejected", decidedBy: session.userId, decidedAt: new Date() })
+    .set({ status: approve ? "approved" : "rejected", decidedBy: session.userId, decidedAt: new Date(), decisionNote: note })
     .where(and(eq(schema.permissionRequests.id, id), eq(schema.permissionRequests.status, "pending")));
   await audit(approve ? "approve" : "reject", "permission", id,
     `${approve ? "Approved" : "Rejected"} permission #${id} (${req.date}, ${timeLabel(req.startTime)} to ${timeLabel(req.endTime)})`);
   revalidatePath("/leave");
   revalidatePath("/team");
+  revalidatePath("/me/leave");
   back(path, approve ? "ok=Approved" : "ok=Rejected");
 }
 

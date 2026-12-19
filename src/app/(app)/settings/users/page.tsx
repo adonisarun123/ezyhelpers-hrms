@@ -59,7 +59,10 @@ export default async function Users({ searchParams }: PageProps<"/settings/users
             </Link>
           ))}
         </div>
-        <Link className="btn" href="/settings/users/new"><PlusIcon className="h-4 w-4" /> Add user</Link>
+        <div className="flex gap-2">
+          <Link className="btn-secondary" href="/settings/users/staff-logins">Staff logins</Link>
+          <Link className="btn" href="/settings/users/new"><PlusIcon className="h-4 w-4" /> Add user</Link>
+        </div>
       </div>
 
       <div className="card overflow-x-auto">

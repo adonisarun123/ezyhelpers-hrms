@@ -17,6 +17,8 @@ export type Session = {
   name: string | null;
   roles: Role[];
   employeeId: number | null;
+  /** HR set this password; they must choose their own before anything else. */
+  mustChangePassword: boolean;
 };
 
 function secret() {
@@ -29,7 +31,7 @@ export async function hashPassword(pw: string) {
   return bcrypt.hash(pw, 12);
 }
 
-export async function login(email: string, password: string): Promise<boolean> {
+export async function login(email: string, password: string): Promise<false | { mustChangePassword: boolean }> {
   const user = await db.query.users.findFirst({
     where: eq(schema.users.email, email.trim().toLowerCase()),
   });
@@ -52,7 +54,7 @@ export async function login(email: string, password: string): Promise<boolean> {
     path: "/",
     maxAge: MAX_AGE,
   });
-  return true;
+  return { mustChangePassword: user.mustChangePassword };
 }
 
 export async function logout() {
@@ -83,6 +85,7 @@ export const getSession = cache(async (): Promise<Session | null> => {
     name: user.name,
     roles: cleanRoles(user.roles),
     employeeId: user.employeeId,
+    mustChangePassword: user.mustChangePassword,
   };
 });
 
@@ -92,9 +95,13 @@ export async function requireSession() {
   return s;
 }
 
-/** For pages and server actions: sends the user to their own home page if not allowed. */
+/**
+ * For pages and server actions: sends the user to their own home page if not
+ * allowed, and to Account first while HR's password still has to be replaced.
+ */
 export async function requirePermission(perm: Permission) {
   const s = await requireSession();
+  if (s.mustChangePassword) redirect("/account?first=1");
   if (!allowed(s, perm)) redirect(homeFor(s.roles, s.employeeId != null));
   return s;
 }
@@ -102,7 +109,7 @@ export async function requirePermission(perm: Permission) {
 /** For route handlers: the session if allowed, else null (answer 404/403). */
 export async function sessionWith(perm: Permission) {
   const s = await getSession();
-  return s && allowed(s, perm) ? s : null;
+  return s && !s.mustChangePassword && allowed(s, perm) ? s : null;
 }
 
 export function allowed(s: Session, perm: Permission) {
