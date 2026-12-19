@@ -93,3 +93,45 @@ export function leaveDays(from: string, to: string, halfDay: boolean, weeklyOff:
   if (halfDay) return from === to ? 0.5 : NaN;
   return daysBetween(from, to).filter((d) => !weeklyOff.includes(weekday(d)) && !holidays.has(d)).length;
 }
+
+/**
+ * Attendance window for a month's pay. With `cutoffDay` 0 it is the calendar
+ * month. With, say, 25 it runs from the 26th of the previous month to the 25th
+ * of this month, so HR can run payroll before the month ends.
+ */
+export function payWindow(year: number, month: number, cutoffDay: number) {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (!cutoffDay || cutoffDay < 1 || cutoffDay >= 28) {
+    return { first: `${year}-${pad(month)}-01`, last: `${year}-${pad(month)}-${pad(last)}` };
+  }
+  const prev = new Date(Date.UTC(year, month - 2, cutoffDay + 1));
+  return {
+    first: prev.toISOString().slice(0, 10),
+    last: `${year}-${pad(month)}-${pad(cutoffDay)}`,
+  };
+}
+
+/**
+ * Attendance totals and unpaid days for one month's pay. Absences, half days
+ * and unpaid leave come from the pay window. Days before joining or after
+ * leaving are counted on the calendar month itself, so a joiner or leaver is
+ * paid only for the dates they were employed in that month.
+ */
+export function payrollSummary(
+  window: { first: string; last: string },
+  month: { first: string; last: string },
+  x: DayInput,
+): MonthSummary {
+  if (window.first === month.first && window.last === month.last) return summarize(month.first, month.last, x);
+  const s = summarize(window.first, window.last, x);
+  // Re-count employment gaps against the calendar month instead of the window.
+  s.lop -= s.notEmployed;
+  let gap = 0;
+  for (const d of daysBetween(month.first, month.last)) {
+    if ((x.dateOfJoining && d < x.dateOfJoining) || (x.dateOfExit && d > x.dateOfExit)) gap++;
+  }
+  s.notEmployed = gap;
+  s.lop += gap;
+  return s;
+}

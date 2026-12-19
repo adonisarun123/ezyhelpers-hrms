@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Employee } from "@/db/schema";
-import { monthSummaries } from "../attendance";
+import { payrollSummaries } from "../attendance";
 import { loadRules } from "../settings";
 import { computePayslip, financialYearOf, monthlyGross } from "./engine";
 import { pfCeilingFor } from "./rules";
@@ -101,7 +101,7 @@ export async function calculateRun(
   const held = eligible.filter((e) => e.holdFinalPay);
   const staff = eligible.filter((e) => !e.holdFinalPay);
   const rules = await loadRules(financialYearOf(run.year, run.month), { year: run.year, month: run.month });
-  const fromAttendance = opts.fromAttendance ? await monthSummaries(staff, run.year, run.month) : null;
+  const fromAttendance = opts.fromAttendance ? (await payrollSummaries(staff, run.year, run.month)).summaries : null;
   const fy = financialYearOf(run.year, run.month);
   const decls = new Map((await db.select().from(schema.taxDeclarations).where(eq(schema.taxDeclarations.fyStart, fy)))
     .map((d) => [d.employeeId, d]));

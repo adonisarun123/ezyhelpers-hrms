@@ -194,6 +194,18 @@ export async function saveWeeklyOff(fd: FormData) {
   back("/settings/holidays", "ok=Weekly+off+saved");
 }
 
+/** Which days of attendance a month's salary follows: the calendar month, or e.g. 26th to 25th. */
+export async function saveAttendancePeriod(fd: FormData) {
+  await requirePermission("settings");
+  const n = Number(fd.get("attendanceCutoffDay"));
+  const day = Number.isInteger(n) && n >= 1 && n <= 27 ? n : 0;
+  await getStatutorySettings();
+  await db.update(schema.statutorySettings).set({ attendanceCutoffDay: day, updatedAt: new Date() }).where(eq(schema.statutorySettings.id, 1));
+  await audit("update", "attendance_period", 1, day ? `Pay now follows attendance from day ${day + 1} of last month to day ${day} of the month` : "Pay now follows attendance for the calendar month", { day });
+  revalidatePath("/settings/holidays");
+  back("/settings/holidays", "ok=Attendance+period+saved");
+}
+
 export async function addHoliday(fd: FormData) {
   await requirePermission("settings");
   const date = fd.get("date");

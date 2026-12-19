@@ -42,8 +42,12 @@ export const employees = pgTable("employees", {
   id: serial("id").primaryKey(),
   empCode: text("emp_code").notNull().unique(),
   name: text("name").notNull(),
+  /** Official (work) email. Also used to match the person in Secret Santa. */
   email: text("email"),
+  personalEmail: text("personal_email"),
+  /** Personal mobile number. */
   phone: text("phone"),
+  officialPhone: text("official_phone"),
   category: staffCategoryEnum("category").notNull(),
   payrollStatus: payrollStatusEnum("payroll_status").notNull(),
   status: employeeStatusEnum("status").notNull().default("active"),
@@ -68,7 +72,9 @@ export const employees = pgTable("employees", {
   dateOfBirth: date("date_of_birth"),
   gender: text("gender"),
   fatherOrSpouseName: text("father_or_spouse_name"),
+  /** Current (where they live now) address. */
   address: text("address"),
+  permanentAddress: text("permanent_address"),
   emergencyContactName: text("emergency_contact_name"),
   emergencyContactPhone: text("emergency_contact_phone"),
   pan: text("pan"),
@@ -218,6 +224,11 @@ export const statutorySettings = pgTable("statutory_settings", {
   permissionsPerMonth: integer("permissions_per_month").notNull().default(2),
   /** Longest single permission, in minutes; 0 = no limit. */
   permissionMaxMinutes: integer("permission_max_minutes").notNull().default(120),
+  /**
+   * Last day of the attendance period used for a month's pay. 0 = the calendar
+   * month; 25 = from the 26th of the previous month to the 25th of this month.
+   */
+  attendanceCutoffDay: integer("attendance_cutoff_day").notNull().default(0),
   verifiedBy: text("verified_by"),
   verifiedOn: date("verified_on"),
   // Employer details printed on Form 16 and the 24Q sheet.

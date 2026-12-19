@@ -290,9 +290,11 @@ export default async function EmployeeProfile({ params, searchParams }: PageProp
               ["PAN", e.pan], ["PF number (UAN)", e.uan], ["ESI number", e.esiNumber],
             ]} />
             <SummaryCard id={id} title="Personal and contact" tab="personal" missing={missing} items={[
-              ["Mobile", e.phone, "Mobile number"], ["Email", e.email], ["Date of birth", fmtDate(e.dateOfBirth)],
+              ["Official email", e.email], ["Personal email", e.personalEmail],
+              ["Official phone", e.officialPhone], ["Personal mobile", e.phone, "Mobile number"], ["Date of birth", fmtDate(e.dateOfBirth)],
               ["Gender", e.gender ? e.gender[0].toUpperCase() + e.gender.slice(1) : null],
-              ["Father's or spouse's name", e.fatherOrSpouseName], ["Address", e.address],
+              ["Father's or spouse's name", e.fatherOrSpouseName], ["Current address", e.address, "Address"],
+              ["Permanent home address", e.permanentAddress, "Permanent home address"],
               ["Emergency contact", [e.emergencyContactName, e.emergencyContactPhone].filter(Boolean).join(", ")],
             ]} />
             <SummaryCard id={id} title="Job" tab="job" missing={missing} items={[
