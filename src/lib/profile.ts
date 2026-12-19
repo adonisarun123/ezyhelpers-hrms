@@ -4,7 +4,7 @@ type ProfileInput = {
   payrollStatus: "on_payroll" | "off_payroll";
   status: "active" | "exited";
   phone: string | null; dateOfJoining: string | null; dateOfBirth: string | null;
-  address: string | null; emergencyContactPhone: string | null; fatherOrSpouseName: string | null;
+  address: string | null; permanentAddress?: string | null; emergencyContactPhone: string | null; fatherOrSpouseName: string | null;
   basic: number; hra: number; special: number; medical?: number; conveyance?: number;
   pfApplicable: boolean; esiMode: "auto" | "yes" | "no";
   pan: string | null; uan: string | null; esiNumber: string | null;
@@ -25,6 +25,7 @@ export function missingDetails(e: ProfileInput, esiLimit = ESI_LIMIT): MissingIt
   need(e.phone, "personal", "Mobile number", "to reach them");
   need(e.dateOfJoining, "job", "Date of joining", "for payroll and leave");
   need(e.address, "personal", "Address", "for records");
+  if (e.permanentAddress !== undefined) need(e.permanentAddress, "personal", "Permanent home address", "for records and background checks");
   need(e.emergencyContactPhone, "personal", "Emergency contact", "for emergencies");
   if (e.payrollStatus === "on_payroll") {
     const gross = e.basic + e.hra + (e.medical ?? 0) + (e.conveyance ?? 0) + e.special;

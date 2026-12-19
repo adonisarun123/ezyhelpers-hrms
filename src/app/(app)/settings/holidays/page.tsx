@@ -4,8 +4,10 @@ import { Flash } from "@/components/flash";
 import { requirePermission } from "@/lib/auth";
 import { WEEKDAYS, weekday } from "@/lib/dates";
 import { getStatutorySettings } from "@/lib/settings";
-import { addHoliday, deleteHoliday, deleteOfficeHoliday, saveWeeklyOff } from "../actions";
+import { addHoliday, deleteHoliday, deleteOfficeHoliday, saveAttendancePeriod, saveWeeklyOff } from "../actions";
 import { SettingsNav } from "../nav";
+
+const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}`;
 
 export default async function Holidays({ searchParams }: PageProps<"/settings/holidays">) {
   await requirePermission("settings");
@@ -35,6 +37,27 @@ export default async function Holidays({ searchParams }: PageProps<"/settings/ho
           ))}
         </div>
         <button className="btn-secondary" type="submit">Save weekly off</button>
+      </form>
+
+      <form action={saveAttendancePeriod} className="card space-y-3 p-5">
+        <h2 className="font-semibold">Attendance period for salary</h2>
+        <p className="text-sm text-slate-500">
+          Salary is cut for absent days, half days and unpaid leave in this period. Choose the calendar month, or end the
+          period earlier (for example on the 25th) so payroll can be done before the month ends. Days after the cut-off are
+          counted in next month&rsquo;s salary.
+        </p>
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <label className="label" htmlFor="attendanceCutoffDay">Period</label>
+            <select className="input" id="attendanceCutoffDay" name="attendanceCutoffDay" defaultValue={String(s.attendanceCutoffDay)}>
+              <option value="0">Calendar month (1st to last day)</option>
+              {Array.from({ length: 27 }, (_, i) => i + 1).map((d) => (
+                <option key={d} value={d}>{ordinal(d + 1)} of last month to {ordinal(d)} of this month</option>
+              ))}
+            </select>
+          </div>
+          <button className="btn-secondary" type="submit">Save period</button>
+        </div>
       </form>
 
       <section className="card space-y-4 p-5">

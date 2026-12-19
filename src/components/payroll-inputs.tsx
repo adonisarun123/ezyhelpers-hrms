@@ -10,6 +10,8 @@ export type InputRow = {
   daysInMonth: number;
   lop: number;
   attendanceLop: number | null;
+  /** Attendance breakdown for the pay period, e.g. "Present 22 · Absent 2". */
+  attendanceNote?: string | null;
   incentive: number;
   reimbursement: number;
   recovery: number;
@@ -75,6 +77,7 @@ export function PayrollInputs({
                   <td>
                     <div className="font-medium">{r.name}</div>
                     <div className="text-xs text-slate-500">{r.code} · {r.category}</div>
+                    {r.attendanceNote && <div className="mt-0.5 text-xs text-slate-500">{r.attendanceNote}</div>}
                   </td>
                   <td>
                     <input

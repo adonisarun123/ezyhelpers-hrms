@@ -42,8 +42,12 @@ export const employees = pgTable("employees", {
   id: serial("id").primaryKey(),
   empCode: text("emp_code").notNull().unique(),
   name: text("name").notNull(),
+  /** Official (work) email. Also used to match the person in Secret Santa. */
   email: text("email"),
+  personalEmail: text("personal_email"),
+  /** Personal mobile number. */
   phone: text("phone"),
+  officialPhone: text("official_phone"),
   category: staffCategoryEnum("category").notNull(),
   payrollStatus: payrollStatusEnum("payroll_status").notNull(),
   status: employeeStatusEnum("status").notNull().default("active"),
@@ -68,7 +72,9 @@ export const employees = pgTable("employees", {
   dateOfBirth: date("date_of_birth"),
   gender: text("gender"),
   fatherOrSpouseName: text("father_or_spouse_name"),
+  /** Current (where they live now) address. */
   address: text("address"),
+  permanentAddress: text("permanent_address"),
   emergencyContactName: text("emergency_contact_name"),
   emergencyContactPhone: text("emergency_contact_phone"),
   pan: text("pan"),
@@ -220,6 +226,11 @@ export const statutorySettings = pgTable("statutory_settings", {
   permissionsPerMonth: integer("permissions_per_month").notNull().default(2),
   /** Longest single permission, in minutes; 0 = no limit. */
   permissionMaxMinutes: integer("permission_max_minutes").notNull().default(120),
+  /**
+   * Last day of the attendance period used for a month's pay. 0 = the calendar
+   * month; 25 = from the 26th of the previous month to the 25th of this month.
+   */
+  attendanceCutoffDay: integer("attendance_cutoff_day").notNull().default(0),
   verifiedBy: text("verified_by"),
   verifiedOn: date("verified_on"),
   // Employer details printed on Form 16 and the 24Q sheet.
@@ -729,3 +740,68 @@ export const santaAssignments = pgTable(
 export type SantaEvent = typeof santaEvents.$inferSelect;
 export type SantaParticipant = typeof santaParticipants.$inferSelect;
 export type SantaAssignment = typeof santaAssignments.$inferSelect;
+
+/**
+ * Professional Tax slabs per state. For a month's gross, the slab with the
+ * highest `fromGross` at or below it applies. A state with one slab from 0
+ * at ₹0 has no PT. Staff in an office whose state has no slabs here fall
+ * back to the PT rates under Statutory rates (Karnataka's).
+ */
+export const ptSlabs = pgTable(
+  "pt_slabs",
+  {
+    id: serial("id").primaryKey(),
+    state: text("state").notNull(),
+    fromGross: integer("from_gross").notNull(),
+    monthly: integer("monthly").notNull(),
+    february: integer("february").notNull(),
+  },
+  (t) => [uniqueIndex("pt_slabs_state_from").on(t.state, t.fromGross)],
+);
+export type PtSlabRow = typeof ptSlabs.$inferSelect;
+
+/** Files kept on an employee's record: ID proofs, letters, certificates. */
+export const employeeDocuments = pgTable(
+  "employee_documents",
+  {
+    id: serial("id").primaryKey(),
+    employeeId: integer("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
+    /** aadhaar | pan | photo | bank_proof | education | offer_letter | appointment_letter | experience_letter | relieving_letter | other */
+    kind: text("kind").notNull(),
+    fileName: text("file_name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    size: integer("size").notNull(),
+    data: bytea("data").notNull(),
+    note: text("note"),
+    uploadedBy: text("uploaded_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("employee_documents_employee").on(t.employeeId)],
+);
+export type EmployeeDocument = typeof employeeDocuments.$inferSelect;
+
+/** Full and final settlement for someone who has left. One per employee. */
+export const finalSettlements = pgTable("final_settlements", {
+  id: serial("id").primaryKey(),
+  employeeId: integer("employee_id").notNull().unique().references(() => employees.id, { onDelete: "cascade" }),
+  /** draft | final */
+  status: text("status").notNull().default("draft"),
+  salaryDays: doublePrecision("salary_days").notNull().default(0),
+  salaryAmount: integer("salary_amount").notNull().default(0),
+  leaveDays: doublePrecision("leave_days").notNull().default(0),
+  leaveRate: integer("leave_rate").notNull().default(0),
+  gratuity: integer("gratuity").notNull().default(0),
+  otherEarnings: integer("other_earnings").notNull().default(0),
+  otherEarningsNote: text("other_earnings_note"),
+  noticeDays: doublePrecision("notice_days").notNull().default(0),
+  noticeRate: integer("notice_rate").notNull().default(0),
+  advanceRecovery: integer("advance_recovery").notNull().default(0),
+  otherDeductions: integer("other_deductions").notNull().default(0),
+  otherDeductionsNote: text("other_deductions_note"),
+  remarks: text("remarks"),
+  preparedBy: text("prepared_by"),
+  finalizedAt: timestamp("finalized_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export type FinalSettlement = typeof finalSettlements.$inferSelect;

@@ -129,10 +129,24 @@
       "breakpoints": true
     },
     {
+      "idx": 18,
+      "version": "7",
+      "when": 1797651212653,
+      "tag": "0018_contact_and_pay_cycle",
+      "breakpoints": true
+    },
+    {
       "idx": 19,
       "version": "7",
+      "when": 1797651814492,
+      "tag": "0019_pt_documents_settlement",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
       "when": 1797651863412,
-      "tag": "0019_staff_portal",
+      "tag": "0020_staff_portal",
       "breakpoints": true
     }
   ]

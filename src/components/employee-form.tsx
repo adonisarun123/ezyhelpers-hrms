@@ -90,14 +90,18 @@ export function WorkFields({ e, offices, managers }: { e: E; offices: Choice[]; 
 export function PersonalFields({ e }: { e: E }) {
   return (
     <div className="grid gap-4 sm:grid-cols-3">
-      <Field name="phone" label="Mobile number" type="tel" defaultValue={e?.phone} placeholder="10 digits" />
-      <Field name="email" label="Email" type="email" defaultValue={e?.email} />
+      <Field name="email" label="Official email" type="email" defaultValue={e?.email} placeholder="name@ezyhelpers.com" />
+      <Field name="personalEmail" label="Personal email" type="email" defaultValue={e?.personalEmail} />
+      <div className="hidden sm:block" />
+      <Field name="officialPhone" label="Official phone number" type="tel" defaultValue={e?.officialPhone} placeholder="Company SIM or desk number" />
+      <Field name="phone" label="Personal mobile number" type="tel" defaultValue={e?.phone} placeholder="10 digits" />
+      <div className="hidden sm:block" />
       <Field name="dateOfBirth" label="Date of birth" type="date" defaultValue={e?.dateOfBirth} hint="Needed for PF" />
       <Select name="gender" label="Gender" defaultValue={e?.gender ?? ""}
         options={[["", "Not set"], ["female", "Female"], ["male", "Male"], ["other", "Other"]]} />
       <Field name="fatherOrSpouseName" label="Father's or spouse's name" defaultValue={e?.fatherOrSpouseName} hint="Asked for PF and ESI registration" />
-      <div className="hidden sm:block" />
-      <Field name="address" label="Address" type="textarea" defaultValue={e?.address} placeholder="House, street, area, city, PIN" />
+      <Field name="address" label="Current address" type="textarea" defaultValue={e?.address} placeholder="Where they live now: house, street, area, city, PIN" />
+      <Field name="permanentAddress" label="Permanent home address" type="textarea" defaultValue={e?.permanentAddress} placeholder="Native or family home: house, street, area, city, PIN" />
       <div className="space-y-4">
         <Field name="emergencyContactName" label="Emergency contact name" defaultValue={e?.emergencyContactName} />
         <Field name="emergencyContactPhone" label="Emergency contact number" type="tel" defaultValue={e?.emergencyContactPhone} />

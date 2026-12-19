@@ -57,12 +57,15 @@ export default async function MyProfile() {
         ["Reports to", manager?.name],
       ]} />
       <Section title="Personal and contact" items={[
-        ["Email", e.email],
-        ["Mobile", e.phone],
+        ["Official email", e.email],
+        ["Personal email", e.personalEmail],
+        ["Official phone", e.officialPhone],
+        ["Personal mobile", e.phone],
         ["Date of birth", dmy(e.dateOfBirth)],
         ["Gender", e.gender ? GENDER[e.gender] ?? e.gender : null],
         ["Father's or spouse's name", e.fatherOrSpouseName],
-        ["Address", e.address],
+        ["Current address", e.address],
+        ["Permanent address", e.permanentAddress],
         ["Emergency contact", [e.emergencyContactName, e.emergencyContactPhone].filter(Boolean).join(", ") || null],
       ]} />
       <Section title="Bank and government IDs" items={[

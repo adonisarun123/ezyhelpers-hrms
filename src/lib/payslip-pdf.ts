@@ -18,8 +18,14 @@ export type PayslipDoc = {
   totalDeductions: number;
   reimbursement: number;
   net: number;
-  employer: [string, number][];
+  /** Left out when null (e.g. on a settlement statement). */
+  employer: [string, number][] | null;
   footnote?: string;
+  /** Defaults: PAYSLIP, Gross earnings, Net pay, and the payslip sign-off line. */
+  title?: string;
+  grossLabel?: string;
+  netLabel?: string;
+  signOff?: string;
 };
 
 export async function renderPayslipPdf(p: Payslip, run: PayrollRun) {
@@ -68,7 +74,7 @@ export async function renderPayslipPdf(p: Payslip, run: PayrollRun) {
 
 export async function renderPayslipDoc(p: PayslipDoc) {
   const doc = await PDFDocument.create();
-  doc.setTitle(`Payslip ${p.empCode} ${p.period}`);
+  doc.setTitle(`${p.title ? p.title.toLowerCase().replace(/^./, (c) => c.toUpperCase()) : "Payslip"} ${p.empCode} ${p.period}`);
   doc.setAuthor(COMPANY);
   const page = doc.addPage([595, 842]); // A4
   const font = await doc.embedFont(StandardFonts.Helvetica);
@@ -99,7 +105,7 @@ export async function renderPayslipDoc(p: PayslipDoc) {
   page.drawImage(logo, { x: L, y: y - 20, width: logoW, height: logoH });
   const tx = L + logoW + 10;
   text(COMPANY, tx, y, { size: 18, b: true, color: brand });
-  right("PAYSLIP", R, y, { size: 14, b: true });
+  right(p.title ?? "PAYSLIP", R, y, { size: 14, b: true });
   y -= 16;
   text(ADDRESS, tx, y, { size: 9, color: muted });
   right(p.period, R, y, { size: 10 });
@@ -142,7 +148,7 @@ export async function renderPayslipDoc(p: PayslipDoc) {
   y -= 10;
   rule(y);
   y -= 16;
-  text("Gross earnings", L, y, { b: true });
+  text(p.grossLabel ?? "Gross earnings", L, y, { b: true });
   right(num(p.gross), mid - 20, y, { b: true });
   text("Total deductions", mid, y, { b: true });
   right(num(p.totalDeductions), R, y, { b: true });
@@ -156,23 +162,25 @@ export async function renderPayslipDoc(p: PayslipDoc) {
 
   y -= 34;
   page.drawRectangle({ x: L, y: y - 12, width: R - L, height: 40, color: rgb(0.933, 0.969, 0.992) }); // brand-50
-  text("Net pay", L + 12, y + 8, { size: 11, b: true });
+  text(p.netLabel ?? "Net pay", L + 12, y + 8, { size: 11, b: true });
   right(`Rs. ${num(p.net)}`, R - 12, y + 6, { size: 15, b: true });
   text(rupeesInWords(p.net), L + 12, y - 6, { size: 8.5, color: muted });
 
-  y -= 50;
-  text("Employer contributions (not deducted from pay)", L, y, { size: 9, b: true, color: muted });
-  y -= 14;
   const employer = p.employer;
-  if (!employer.length) text("None", L, y, { size: 9, color: muted });
-  employer.forEach(([k, v]) => {
-    text(k, L, y, { size: 9, color: muted });
-    right(num(v), mid - 20, y, { size: 9 });
-    y -= 13;
-  });
+  if (employer) {
+    y -= 50;
+    text("Employer contributions (not deducted from pay)", L, y, { size: 9, b: true, color: muted });
+    y -= 14;
+    if (!employer.length) text("None", L, y, { size: 9, color: muted });
+    employer.forEach(([k, v]) => {
+      text(k, L, y, { size: 9, color: muted });
+      right(num(v), mid - 20, y, { size: 9 });
+      y -= 13;
+    });
+  }
 
   if (p.footnote) text(p.footnote, L, 74, { size: 8, color: muted });
-  text("This is a system-generated payslip and does not need a signature.", L, 60, {
+  text(p.signOff ?? "This is a system-generated payslip and does not need a signature.", L, 60, {
     size: 8,
     color: muted,
   });

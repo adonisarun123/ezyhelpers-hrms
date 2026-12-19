@@ -18,7 +18,38 @@ export type PfRules = {
 
 export type EsiRules = { wageLimit: number; employeeRate: number; employerRate: number };
 
-export type PtRules = { threshold: number; monthly: number; february: number };
+export type PtSlab = { fromGross: number; monthly: number; february: number };
+/**
+ * Professional Tax. With `slabs` (a state's own table) the slab with the
+ * highest `fromGross` at or below the gross applies; an empty list means no PT.
+ * Without slabs, the single threshold applies (Karnataka-style).
+ */
+export type PtRules = { threshold: number; monthly: number; february: number; slabs?: PtSlab[]; state?: string };
+
+/** Matches state names typed differently ("Uttar Pradesh", " uttar  pradesh"). */
+export const stateKey = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+
+/** Slab rows from the database, grouped by state. */
+export function groupSlabs(rows: { state: string; fromGross: number; monthly: number; february: number }[]) {
+  const out = new Map<string, PtSlab[]>();
+  for (const r of rows) {
+    const k = stateKey(r.state);
+    out.set(k, [...(out.get(k) ?? []), { fromGross: r.fromGross, monthly: r.monthly, february: r.february }]);
+  }
+  return out;
+}
+
+/** Professional Tax for one month's gross. */
+export function ptAmount(pt: PtRules, gross: number, month: number) {
+  if (pt.slabs) {
+    let hit: PtSlab | null = null;
+    for (const s of pt.slabs) if (gross >= s.fromGross && (!hit || s.fromGross > hit.fromGross)) hit = s;
+    if (!hit) return 0;
+    return month === 2 ? hit.february : hit.monthly;
+  }
+  if (gross < pt.threshold) return 0;
+  return month === 2 ? pt.february : pt.monthly;
+}
 
 export type TaxSlab = { upTo: number | null; rate: number };
 
