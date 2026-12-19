@@ -83,7 +83,7 @@ export default async function PayrollRun({ params, searchParams }: PageProps<"/p
     ["Total gross pay", sum((s) => s.gross), "Salary earned before deductions"],
     ["PF to deposit", sum((s) => s.pfEmployee + s.pfEmployerEps + s.pfEmployerEpf + s.edli + s.pfAdmin), "Employee + employer share, with EDLI and admin"],
     ["ESI to deposit", sum((s) => s.esiEmployee + s.esiEmployer), "Employee + employer share"],
-    ["Professional tax", sum((s) => s.pt), "Pay to Karnataka PT"],
+    ["Professional tax", sum((s) => s.pt), "Pay to each state (by office)"],
     ["TDS to deposit", sum((s) => s.tds), "Income tax deducted"],
   ];
 

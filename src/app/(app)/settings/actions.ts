@@ -299,3 +299,34 @@ export async function saveEmployer(fd: FormData) {
   revalidatePath("/settings");
   back("/settings", "ok=Employer+details+saved");
 }
+
+const wholeRupees = (v: FormDataEntryValue | null) => {
+  const n = Number(String(v ?? "").replace(/[,\s₹]/g, ""));
+  return Number.isFinite(n) && n >= 0 && n <= 10_000_000 ? Math.round(n) : null;
+};
+
+/** Adds or replaces one Professional Tax slab for a state. */
+export async function savePtSlab(fd: FormData) {
+  await requirePermission("settings");
+  const state = String(fd.get("state") ?? "").trim().replace(/\s+/g, " ");
+  const fromGross = wholeRupees(fd.get("fromGross"));
+  const monthly = wholeRupees(fd.get("monthly"));
+  const febRaw = String(fd.get("february") ?? "").trim();
+  const february = febRaw === "" ? monthly : wholeRupees(febRaw);
+  if (!state || fromGross === null || monthly === null || february === null || monthly > 2500 || february > 2500) {
+    back("/settings/offices", "error=Enter+the+state,+the+gross+the+slab+starts+at,+and+a+monthly+PT+of+₹0+to+₹2,500");
+  }
+  await db.insert(schema.ptSlabs).values({ state, fromGross: fromGross!, monthly: monthly!, february: february! })
+    .onConflictDoUpdate({ target: [schema.ptSlabs.state, schema.ptSlabs.fromGross], set: { monthly: monthly!, february: february! } });
+  await audit("update", "pt_slab", state, `Set ${state} PT: ₹${monthly} a month (₹${february} in February) from ₹${fromGross} gross`);
+  revalidatePath("/settings/offices");
+  back("/settings/offices", "ok=PT+slab+saved#pt");
+}
+
+export async function deletePtSlab(id: number) {
+  await requirePermission("settings");
+  const [row] = await db.delete(schema.ptSlabs).where(eq(schema.ptSlabs.id, id)).returning();
+  if (row) await audit("delete", "pt_slab", row.state, `Removed ${row.state} PT slab from ₹${row.fromGross}`);
+  revalidatePath("/settings/offices");
+  back("/settings/offices", "ok=PT+slab+removed#pt");
+}

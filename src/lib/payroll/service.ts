@@ -5,7 +5,7 @@ import type { Employee } from "@/db/schema";
 import { payrollSummaries } from "../attendance";
 import { loadRules } from "../settings";
 import { computePayslip, financialYearOf, monthlyGross } from "./engine";
-import { pfCeilingFor } from "./rules";
+import { groupSlabs, pfCeilingFor, stateKey, type PtRules } from "./rules";
 
 const { employees, payrollRuns, payslips } = schema;
 
@@ -111,12 +111,21 @@ export async function calculateRun(
   for (const e of held) {
     warnings.push(`${e.empCode} ${e.name}: final pay is on hold, so no payslip was made. Clear the hold on their profile to include them.`);
   }
-  // Professional Tax rates in Settings are Karnataka's; flag staff in offices elsewhere.
+  // Professional Tax follows the state of each person's office (Settings > Offices).
   const officeList = await db.select().from(schema.offices);
   const stateOf = new Map(officeList.map((o) => [o.id, o.state?.trim() || null]));
-  const otherState = staff.filter((e) => e.ptApplicable && e.officeId && stateOf.get(e.officeId) && !/karnataka/i.test(stateOf.get(e.officeId)!));
-  if (otherState.length) {
-    warnings.push(`${otherState.length} employee(s) work in offices outside Karnataka (${[...new Set(otherState.map((e) => stateOf.get(e.officeId!)))].join(", ")}) but Professional Tax uses the Karnataka rates. Check their PT with your CA, or turn PT off on their Salary tab.`);
+  const slabsByState = groupSlabs(await db.select().from(schema.ptSlabs));
+  const ptFor = (e: Employee): PtRules => {
+    const state = e.officeId ? stateOf.get(e.officeId) : null;
+    const slabs = state ? slabsByState.get(stateKey(state)) : undefined;
+    return slabs ? { ...rules.pt, slabs, state: state! } : rules.pt;
+  };
+  const noRules = staff.filter((e) => {
+    const st = e.ptApplicable && e.officeId ? stateOf.get(e.officeId) : null;
+    return st && !/karnataka/i.test(st) && !slabsByState.has(stateKey(st));
+  });
+  if (noRules.length) {
+    warnings.push(`${noRules.length} employee(s) work in ${[...new Set(noRules.map((e) => stateOf.get(e.officeId!)))].join(", ")}, which has no Professional Tax slabs yet, so the Karnataka rates were used. Add that state's slabs under Settings > Offices (a single ₹0 slab if the state has no PT), or turn PT off on their Salary tab.`);
   }
   const settingsRow = await db.query.statutorySettings.findFirst();
   if (settingsRow?.pfNewCeilingFrom && settingsRow.pfWageCeiling && settingsRow.pfNewWageCeiling) {
@@ -156,7 +165,7 @@ export async function calculateRun(
           },
           { year: run.year, month: run.month, lopDays: lop, extras },
           ytd,
-          rules,
+          { ...rules, pt: ptFor(e) },
         );
         if (ytd.warning && c.projectedAnnualTax > 0) warnings.push(`${e.empCode} ${e.name}: ${ytd.warning}`);
         if (decls.get(e.id)?.status === "submitted") {

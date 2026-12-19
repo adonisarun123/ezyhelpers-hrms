@@ -7,6 +7,7 @@ import { EXIT_REASONS, EmployeeSchema, SECTIONS, type ExitReason, type Section }
 import { isIsoDate } from "@/lib/dates";
 import { db, schema } from "@/db";
 import { hashPassword, requirePermission } from "@/lib/auth";
+import { DOC_KINDS, MAX_EMPLOYEE_DOC_BYTES, docMimeType, type DocKind } from "@/lib/employee-docs";
 
 function raw(fd: FormData): Record<string, unknown> {
   const get = (k: string) => String(fd.get(k) ?? "");
@@ -212,4 +213,38 @@ export async function setFinalPayHold(id: number, hold: boolean) {
   await db.update(schema.employees).set({ holdFinalPay: hold, updatedAt: new Date() }).where(eq(schema.employees.id, id));
   await audit("update", "employee", e.empCode, `${hold ? "Held" : "Released"} final pay of ${e.name}`);
   redirect(`/employees/${id}?ok=${encodeURIComponent(hold ? "Final pay is on hold" : "Final pay released; it will be in the next payroll you calculate")}`);
+}
+
+/** Stores a file (ID proof, letter, certificate) on the employee's record. */
+export async function uploadEmployeeDocument(id: number, fd: FormData) {
+  const session = await requirePermission("employees");
+  const path = `/employees/${id}?tab=documents`;
+  const kind = String(fd.get("kind") ?? "");
+  const file = fd.get("file");
+  const note = String(fd.get("note") ?? "").trim().slice(0, 200) || null;
+  if (!(kind in DOC_KINDS)) redirect(`${path}&error=${encodeURIComponent("Pick what kind of document this is.")}`);
+  if (!(file instanceof File) || file.size === 0) redirect(`${path}&error=${encodeURIComponent("Choose a file to upload.")}`);
+  const f = file as File;
+  const mime = docMimeType(f.name);
+  if (!mime) redirect(`${path}&error=${encodeURIComponent("Upload a PDF, photo (JPG, PNG, WebP) or Word file.")}`);
+  if (f.size > MAX_EMPLOYEE_DOC_BYTES) redirect(`${path}&error=${encodeURIComponent("The file is bigger than 4 MB. Scan it at a lower quality or as a PDF.")}`);
+  const e = await db.query.employees.findFirst({ where: eq(schema.employees.id, id) });
+  if (!e) redirect("/employees");
+  await db.insert(schema.employeeDocuments).values({
+    employeeId: id, kind, fileName: f.name.slice(0, 200), mimeType: mime!, size: f.size,
+    data: Buffer.from(await f.arrayBuffer()), note, uploadedBy: session.name || session.email,
+  });
+  await audit("create", "employee_document", e!.empCode, `Uploaded ${DOC_KINDS[kind as DocKind]} for ${e!.name}`, { file: f.name });
+  revalidatePath(`/employees/${id}`);
+  redirect(`${path}&ok=${encodeURIComponent("Document uploaded")}`);
+}
+
+export async function deleteEmployeeDocument(docId: number) {
+  await requirePermission("employees");
+  const [d] = await db.delete(schema.employeeDocuments).where(eq(schema.employeeDocuments.id, docId))
+    .returning({ employeeId: schema.employeeDocuments.employeeId, kind: schema.employeeDocuments.kind, fileName: schema.employeeDocuments.fileName });
+  if (!d) redirect("/employees");
+  await audit("delete", "employee_document", d.employeeId, `Removed ${DOC_KINDS[d.kind as DocKind] ?? d.kind} (${d.fileName})`);
+  revalidatePath(`/employees/${d.employeeId}`);
+  redirect(`/employees/${d.employeeId}?tab=documents&ok=${encodeURIComponent("Document removed")}`);
 }
