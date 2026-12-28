@@ -31,3 +31,4 @@ export const BriefcaseIcon = base(["M4 8.5A1.5 1.5 0 0 1 5.5 7h13A1.5 1.5 0 0 1 
 export const UploadIcon = base(["M12 16V4", "m7 9 5-5 5 5", "M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16"]);
 export const StarIcon = base("m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9L12 3.5Z");
 export const GiftIcon = base(["M4 9.5A1.5 1.5 0 0 1 5.5 8h13A1.5 1.5 0 0 1 20 9.5V12H4V9.5Z", "M5 12v7.5A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V12", "M12 8v13", "M12 8S10.5 3.5 8 4.5 9 8 12 8Z", "M12 8s1.5-4.5 4-3.5S15 8 12 8Z"]);
+export const MegaphoneIcon = base(["M4 10v4a1 1 0 0 0 1 1h3l9 4.5v-15L8 9H5a1 1 0 0 0-1 1Z", "M8 15v4.5h3v-3", "M20 10v4"]);
