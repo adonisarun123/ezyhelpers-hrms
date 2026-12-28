@@ -29,6 +29,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     items.push({ href: "/tax", label: "Income tax", icon: "doc", badge: pendingTax });
   }
   if (has("hiring")) items.push({ href: "/hiring", label: "Hiring", icon: "briefcase" });
+  if (has("events")) items.push({ href: "/events", label: "Events", icon: "megaphone" });
   if (has("santa")) items.push({ href: "/secret-santa", label: "Secret Santa", icon: "gift" });
   if (has("team")) {
     const ids = new Set(await teamIds(session.userId));

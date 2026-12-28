@@ -33,6 +33,9 @@ managed Postgres database (Neon). No third-party HRMS code is included.
   count as present. Monthly summary of loss-of-pay days.
 - **Leave**: leave types with yearly allowances, employee applications, HR approval,
   HR recording leave for staff without a login, balances.
+- **Events**: HR announces an event with its own set of answers and shares one link
+  (`/e/<token>`) on WhatsApp or email. Staff pick their name and reply without a login;
+  a reply can be changed from the same phone, by that person signed in, or by HR.
 - **Payroll uses attendance**: a run loads loss-of-pay days from attendance and leave
   (absent, half days, unpaid leave, days before joining or after exit).
 - **Statutory files**: EPF ECR text file and ESIC monthly contribution spreadsheet per

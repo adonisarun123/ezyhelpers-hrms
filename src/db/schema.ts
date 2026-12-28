@@ -805,3 +805,53 @@ export const finalSettlements = pgTable("final_settlements", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 export type FinalSettlement = typeof finalSettlements.$inferSelect;
+
+/** One answer people can pick on an event link. The id stays the same when HR rewords the label. */
+export type EventChoice = { id: string; label: string };
+
+/** Company events HR announces. Staff reply through one shared link, no login needed. */
+export const companyEvents = pgTable("company_events", {
+  id: serial("id").primaryKey(),
+  title: text("title").notNull(),
+  details: text("details"),
+  startsAt: timestamp("starts_at", { withTimezone: true }),
+  endsAt: timestamp("ends_at", { withTimezone: true }),
+  place: text("place"),
+  /** Empty means replies stay open until the event starts (or HR closes it). */
+  repliesCloseAt: timestamp("replies_close_at", { withTimezone: true }),
+  choices: jsonb("choices").$type<EventChoice[]>().notNull().default([]),
+  allowMultiple: boolean("allow_multiple").notNull().default(false),
+  /** Question above the free-text box; empty means no box. */
+  commentPrompt: text("comment_prompt"),
+  /** Only this office is asked; empty means everyone. */
+  officeId: integer("office_id").references(() => offices.id, { onDelete: "set null" }),
+  /** open | closed | cancelled */
+  status: text("status").notNull().default("open"),
+  /** Random key behind the shared link; changing it turns off the old link. */
+  linkKey: text("link_key").notNull(),
+  createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const companyEventResponses = pgTable(
+  "company_event_responses",
+  {
+    id: serial("id").primaryKey(),
+    eventId: integer("event_id").notNull().references(() => companyEvents.id, { onDelete: "cascade" }),
+    /** Empty for someone who typed a name that isn't on the staff list. */
+    employeeId: integer("employee_id").references(() => employees.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    choiceIds: jsonb("choice_ids").$type<string[]>().notNull().default([]),
+    comment: text("comment"),
+    /** Hash of the browser key that sent this reply, so only that phone can change it. */
+    deviceHash: text("device_hash"),
+    /** link | login | hr */
+    source: text("source").notNull().default("link"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("company_event_responses_event_employee").on(t.eventId, t.employeeId)],
+);
+export type CompanyEvent = typeof companyEvents.$inferSelect;
+export type CompanyEventResponse = typeof companyEventResponses.$inferSelect;

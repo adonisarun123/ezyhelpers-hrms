@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { and, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Flash } from "@/components/flash";
@@ -7,6 +8,8 @@ import { approvedLeaveDays, calendarContext, personMonth } from "@/lib/attendanc
 import { AttendanceRibbon, MonthNumbers } from "@/components/attendance-ribbon";
 import { EMPLOYMENT_TYPES, WORK_MODES } from "@/lib/employee-schema";
 import { todayIst, weekday } from "@/lib/dates";
+import { labelsFor, replyState, whenText } from "@/lib/events/rules";
+import { eventsForEmployee, eventToken } from "@/lib/events/service";
 import { categoryLabel, periodLabel, rupees } from "@/lib/format";
 import { checkIn, checkOut } from "./actions";
 
@@ -52,6 +55,32 @@ async function TodayCard({ employeeId, officeId }: { employeeId: number; officeI
   );
 }
 
+/** Events HR has announced, with this person's reply. Shows nothing when there are none. */
+async function EventsCard({ employee }: { employee: { id: number; officeId: number | null } }) {
+  const events = await eventsForEmployee(employee);
+  if (!events.length) return null;
+  return (
+    <section className="card p-5">
+      <h2 className="font-semibold">Events</h2>
+      <ul className="mt-2 divide-y divide-slate-100">
+        {events.map(({ e, reply }) => {
+          const open = replyState(e) === "open";
+          return (
+            <li key={e.id} className="flex flex-wrap items-center justify-between gap-3 py-3 last:pb-0">
+              <div className="min-w-0">
+                <div className="font-medium text-slate-900">{e.title}</div>
+                <div className="text-sm text-slate-500">{[whenText(e) || "Date to be announced", e.place].filter(Boolean).join(" · ")}</div>
+                {reply && <div className="text-sm text-slate-700">Your reply: {labelsFor(e.choices, reply.choiceIds)}</div>}
+              </div>
+              <Link href={`/e/${eventToken(e)}`} className={open && !reply ? "btn" : "btn-secondary"}>{!open ? "View" : reply ? "View or change" : "Reply"}</Link>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export default async function MyPayslips({ searchParams }: PageProps<"/me">) {
   const { error, ok } = await searchParams;
   const session = await requirePermission("self");
@@ -82,6 +111,7 @@ export default async function MyPayslips({ searchParams }: PageProps<"/me">) {
       </div>
       <Flash error={error} ok={ok} />
       {employee && employee.status === "active" && <TodayCard employeeId={employee.id} officeId={employee.officeId} />}
+      {employee && employee.status === "active" && <EventsCard employee={employee} />}
       {employee && (
         <section className="card p-5">
           <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">

@@ -148,6 +148,13 @@
       "when": 1797651863412,
       "tag": "0020_staff_portal",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798430271183,
+      "tag": "0021_company_events",
+      "breakpoints": true
     }
   ]
 }
