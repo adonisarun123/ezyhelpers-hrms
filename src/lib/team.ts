@@ -26,17 +26,17 @@ export async function isInTeam(userId: number, employeeId: number): Promise<bool
 }
 
 /**
- * Names of the managers who can approve this employee's leave (besides HR):
- * active users with the Manager role who picked them, or whose linked
- * employee is their "Reports to".
+ * Managers who can approve this employee's leave (besides HR): active users
+ * with the Manager role who picked them, or whose linked employee is their
+ * "Reports to".
  */
-export async function approverNames(employeeId: number): Promise<string[]> {
+export async function approvers(employeeId: number): Promise<{ userId: number; email: string; name: string }[]> {
   const employee = await db.query.employees.findFirst({
     where: eq(schema.employees.id, employeeId), columns: { reportingManagerId: true },
   });
   const picked = db.select({ id: schema.managerTeam.userId }).from(schema.managerTeam)
     .where(eq(schema.managerTeam.employeeId, employeeId));
-  const rows = await db.select({ name: schema.users.name, email: schema.users.email, empName: schema.employees.name })
+  const rows = await db.select({ userId: schema.users.id, name: schema.users.name, email: schema.users.email, empName: schema.employees.name })
     .from(schema.users)
     .leftJoin(schema.employees, eq(schema.employees.id, schema.users.employeeId))
     .where(and(
@@ -47,5 +47,9 @@ export async function approverNames(employeeId: number): Promise<string[]> {
         employee?.reportingManagerId ? eq(schema.users.employeeId, employee.reportingManagerId) : undefined,
       ),
     ));
-  return [...new Set(rows.map((r) => r.empName ?? r.name ?? r.email))];
+  return rows.map((r) => ({ userId: r.userId, email: r.email, name: r.empName ?? r.name ?? r.email }));
+}
+
+export async function approverNames(employeeId: number): Promise<string[]> {
+  return [...new Set((await approvers(employeeId)).map((r) => r.name))];
 }

@@ -35,6 +35,11 @@ managed Postgres database (Neon). No third-party HRMS code is included.
   HR recording leave for staff without a login, balances.
 - **Payroll uses attendance**: a run loads loss-of-pay days from attendance and leave
   (absent, half days, unpaid leave, days before joining or after exit).
+- **Emails**: staff hear when their leave or permission is recorded, approved, rejected or
+  cancelled; managers and HR hear when someone asks. Every email is logged under Settings,
+  Emails and reports, where failed ones can be sent again.
+- **Attendance reports**: daily (working days), weekly and monthly emails to a list HR edits,
+  with who was away and what is coming up (leave, holidays, birthdays, joiners).
 - **Statutory files**: EPF ECR text file and ESIC monthly contribution spreadsheet per
   payroll run. Check the layouts against the current portal templates before the
   first upload.
@@ -74,4 +79,7 @@ npm run typecheck
    `COMPANY_NAME` and `COMPANY_ADDRESS`.
 3. The `vercel-build` script runs database migrations before `next build`.
 4. Create the first HR admin with `npm run db:seed` pointed at the production database.
-5. Add the domain `hrms.ezyhelpers.com` in the Vercel project settings.
+5. For emails and reports, set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and
+   `CRON_SECRET` for Production only, then redeploy. `vercel.json` runs the email job
+   hourly. Previews share the production database and never send.
+6. Add the domain `hrms.ezyhelpers.com` in the Vercel project settings.

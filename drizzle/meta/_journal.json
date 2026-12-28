@@ -148,6 +148,13 @@
       "when": 1797651863412,
       "tag": "0020_staff_portal",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798430338725,
+      "tag": "0022_email_reports",
+      "breakpoints": true
     }
   ]
 }
