@@ -4,15 +4,27 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db, schema } from "@/db";
-import { allowed, requireSession } from "@/lib/auth";
+import type { LeaveRequest } from "@/db/schema";
+import { allowed, requireSession, type Session } from "@/lib/auth";
 import { isInTeam } from "@/lib/team";
 import { leaveDays } from "@/lib/attendance-calc";
 import { calendarContext } from "@/lib/attendance";
 import { isIsoDate } from "@/lib/dates";
 import { balances, overlapping } from "@/lib/leave";
+import { leaveEmails, leaveWhat } from "@/lib/mail/leave";
+import type { LeaveEvent } from "@/lib/mail/leave-email";
+import { deliverSoon, queueEmails } from "@/lib/mail/outbox";
 
 function back(path: string, q: string): never {
   redirect(`${path}${path.includes("?") ? "&" : "?"}${q}`);
+}
+
+async function emailsFor(req: LeaveRequest, event: LeaveEvent, session: Session, note?: string | null) {
+  const [employee, type] = await Promise.all([
+    db.query.employees.findFirst({ where: eq(schema.employees.id, req.employeeId) }),
+    db.query.leaveTypes.findFirst({ where: eq(schema.leaveTypes.id, req.leaveTypeId) }),
+  ]);
+  return employee && type ? leaveEmails({ event, employee, what: leaveWhat(req, type), reason: req.reason, note, session }) : [];
 }
 
 export async function applyLeave(fd: FormData) {
@@ -53,12 +65,20 @@ export async function applyLeave(fd: FormData) {
   }
 
   const approveNow = admin && fd.get("approveNow") === "on";
-  await db.insert(schema.leaveRequests).values({
-    employeeId, leaveTypeId, fromDate: from, toDate: to, halfDay, halfDayPart, days, reason,
-    status: approveNow ? "approved" : "pending",
-    decidedBy: approveNow ? session.userId : null,
-    decidedAt: approveNow ? new Date() : null,
+  const emails = await leaveEmails({
+    event: approveNow ? "recorded" : "requested", employee, reason, session,
+    what: leaveWhat({ fromDate: from, toDate: to, days, halfDay, halfDayPart }, type),
   });
+  await db.transaction(async (tx) => {
+    await tx.insert(schema.leaveRequests).values({
+      employeeId, leaveTypeId, fromDate: from, toDate: to, halfDay, halfDayPart, days, reason,
+      status: approveNow ? "approved" : "pending",
+      decidedBy: approveNow ? session.userId : null,
+      decidedAt: approveNow ? new Date() : null,
+    });
+    await queueEmails(tx, emails);
+  });
+  deliverSoon();
   await audit(approveNow ? "approve" : "create", "leave", employee.empCode,
     `${approveNow ? "Recorded and approved" : "Requested"} ${halfDay ? `half a day (${halfDayPart === "first" ? "morning" : "afternoon"})` : `${days} day(s)`} of ${type.name} for ${employee.name} (${from} to ${to})`);
   revalidatePath(path);
@@ -79,9 +99,16 @@ export async function decideLeave(id: number, approve: boolean, from: "leave" | 
   if (approve && (await overlapping(req.employeeId, req.fromDate, req.toDate, req.id)).some((r) => r.status === "approved")) {
     back(path, "error=It+overlaps+leave+that+is+already+approved");
   }
-  await db.update(schema.leaveRequests)
-    .set({ status: approve ? "approved" : "rejected", decidedBy: session.userId, decidedAt: new Date(), decisionNote: note })
-    .where(and(eq(schema.leaveRequests.id, id), eq(schema.leaveRequests.status, "pending")));
+  const emails = await emailsFor(req, approve ? "approved" : "rejected", session, note);
+  const decided = await db.transaction(async (tx) => {
+    const rows = await tx.update(schema.leaveRequests)
+      .set({ status: approve ? "approved" : "rejected", decidedBy: session.userId, decidedAt: new Date(), decisionNote: note })
+      .where(and(eq(schema.leaveRequests.id, id), eq(schema.leaveRequests.status, "pending"))).returning({ id: schema.leaveRequests.id });
+    if (rows.length) await queueEmails(tx, emails);
+    return rows.length > 0;
+  });
+  if (!decided) back(path, "error=That+request+is+no+longer+pending");
+  deliverSoon();
   await audit(approve ? "approve" : "reject", "leave", id, `${approve ? "Approved" : "Rejected"} leave request #${id} (${req.fromDate} to ${req.toDate})`);
   revalidatePath("/leave");
   revalidatePath("/team");
@@ -98,8 +125,15 @@ export async function cancelLeave(id: number) {
   const path = admin ? "/leave" : "/me/leave";
   const mayCancel = admin ? ["pending", "approved"].includes(req.status) : own && req.status === "pending";
   if (!mayCancel) back(path, "error=This+request+cannot+be+cancelled");
-  await db.update(schema.leaveRequests).set({ status: "cancelled", decidedBy: session.userId, decidedAt: new Date() })
-    .where(eq(schema.leaveRequests.id, id));
+  const emails = await emailsFor(req, "cancelled", session);
+  const cancelled = await db.transaction(async (tx) => {
+    const rows = await tx.update(schema.leaveRequests).set({ status: "cancelled", decidedBy: session.userId, decidedAt: new Date() })
+      .where(and(eq(schema.leaveRequests.id, id), eq(schema.leaveRequests.status, req.status))).returning({ id: schema.leaveRequests.id });
+    if (rows.length) await queueEmails(tx, emails);
+    return rows.length > 0;
+  });
+  if (!cancelled) back(path, "error=This+request+cannot+be+cancelled");
+  deliverSoon();
   await audit("cancel", "leave", id, `Cancelled leave request #${id} (${req.fromDate} to ${req.toDate})`);
   revalidatePath(path);
   back(path, "ok=Leave+cancelled");

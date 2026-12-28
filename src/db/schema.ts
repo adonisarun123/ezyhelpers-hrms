@@ -805,3 +805,65 @@ export const finalSettlements = pgTable("final_settlements", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 export type FinalSettlement = typeof finalSettlements.$inferSelect;
+
+/* ───────────────────────────── Email ───────────────────────────── */
+
+/**
+ * Every email the app sends. Rows are written in the same transaction as the
+ * change they are about, then delivered; see src/lib/mail/outbox.ts.
+ */
+export const emailOutbox = pgTable(
+  "email_outbox",
+  {
+    id: serial("id").primaryKey(),
+    /** leave | permission | report_daily | report_weekly | report_monthly | test | other modules' own kinds */
+    kind: text("kind").notNull(),
+    /** Set when the same email must never be queued twice, e.g. one daily report per person per day. */
+    dedupeKey: text("dedupe_key").unique(),
+    /** Null when the person has no email address on record. */
+    toEmail: text("to_email"),
+    toName: text("to_name"),
+    employeeId: integer("employee_id").references(() => employees.id, { onDelete: "set null" }),
+    subject: text("subject").notNull(),
+    html: text("html").notNull(),
+    textBody: text("text_body").notNull(),
+    /** queued | sending | sent | failed | skipped */
+    status: text("status").notNull().default("queued"),
+    attempts: integer("attempts").notNull().default(0),
+    /** When a queued email may next be tried, or when a "sending" one is presumed lost. */
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Why it failed or was skipped, in words HR can read. */
+    problem: text("problem"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+  },
+  (t) => [index("email_outbox_due").on(t.status, t.nextAttemptAt), index("email_outbox_created").on(t.createdAt)],
+);
+export type OutboxEmail = typeof emailOutbox.$inferSelect;
+
+/** Which emails go out and when. One row (id = 1). */
+export const emailSettings = pgTable("email_settings", {
+  id: integer("id").primaryKey().default(1),
+  /** Email the employee when their leave or permission is recorded, approved, rejected or cancelled. */
+  leaveToEmployee: boolean("leave_to_employee").notNull().default(true),
+  /** Email the manager and HR when someone asks for leave or a permission. */
+  leaveToApprovers: boolean("leave_to_approvers").notNull().default(true),
+  /** Hour of the day (India time, 0-23) from which reports go out. */
+  reportHour: integer("report_hour").notNull().default(19),
+  /** Day the weekly report goes out, 0 = Sunday … 6 = Saturday. It covers the seven days ending that day. */
+  weeklyDay: integer("weekly_day").notNull().default(6),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export type EmailSettings = typeof emailSettings.$inferSelect;
+
+/** Who gets the attendance reports, and which ones. */
+export const reportRecipients = pgTable("report_recipients", {
+  id: serial("id").primaryKey(),
+  email: text("email").notNull().unique(),
+  name: text("name"),
+  daily: boolean("daily").notNull().default(true),
+  weekly: boolean("weekly").notNull().default(true),
+  monthly: boolean("monthly").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export type ReportRecipient = typeof reportRecipients.$inferSelect;

@@ -4,10 +4,14 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db, schema } from "@/db";
 import { audit } from "@/lib/audit";
-import { allowed, requireSession } from "@/lib/auth";
+import type { PermissionRequest } from "@/db/schema";
+import { allowed, requireSession, type Session } from "@/lib/auth";
 import { isIsoDate, monthBounds, weekday } from "@/lib/dates";
 import { calendarContext } from "@/lib/attendance";
 import { checkPermission, durationLabel, timeLabel } from "@/lib/permission-calc";
+import { leaveEmails, permissionWhat } from "@/lib/mail/leave";
+import type { LeaveEvent } from "@/lib/mail/leave-email";
+import { deliverSoon, queueEmails } from "@/lib/mail/outbox";
 import { getStatutorySettings } from "@/lib/settings";
 import { isInTeam } from "@/lib/team";
 
@@ -29,6 +33,11 @@ async function usedInMonth(employeeId: number, date: string, exceptId?: number) 
     exceptId ? ne(schema.permissionRequests.id, exceptId) : undefined,
   ));
   return rows.length;
+}
+
+async function emailsFor(req: PermissionRequest, event: LeaveEvent, session: Session, note?: string | null) {
+  const employee = await db.query.employees.findFirst({ where: eq(schema.employees.id, req.employeeId) });
+  return employee ? leaveEmails({ event, employee, what: permissionWhat(req), reason: req.reason, note, session }) : [];
 }
 
 export async function applyPermission(fd: FormData) {
@@ -64,12 +73,20 @@ export async function applyPermission(fd: FormData) {
   if (!check.ok) err(path, check.error);
 
   const approveNow = admin && fd.get("approveNow") === "on";
-  await db.insert(schema.permissionRequests).values({
-    employeeId, date, startTime: start, endTime: end, minutes: check.minutes, reason,
-    status: approveNow ? "approved" : "pending",
-    decidedBy: approveNow ? session.userId : null,
-    decidedAt: approveNow ? new Date() : null,
+  const emails = await leaveEmails({
+    event: approveNow ? "recorded" : "requested", employee, reason, session,
+    what: permissionWhat({ date, startTime: start, endTime: end, minutes: check.minutes }),
   });
+  await db.transaction(async (tx) => {
+    await tx.insert(schema.permissionRequests).values({
+      employeeId, date, startTime: start, endTime: end, minutes: check.minutes, reason,
+      status: approveNow ? "approved" : "pending",
+      decidedBy: approveNow ? session.userId : null,
+      decidedAt: approveNow ? new Date() : null,
+    });
+    await queueEmails(tx, emails);
+  });
+  deliverSoon();
   await audit(approveNow ? "approve" : "create", "permission", employee.empCode,
     `${approveNow ? "Recorded and approved" : "Requested"} permission for ${employee.name} on ${date}, ${timeLabel(start)} to ${timeLabel(end)} (${durationLabel(check.minutes)})`);
   revalidatePath(path);
@@ -87,9 +104,16 @@ export async function decidePermission(id: number, approve: boolean, from: "leav
   const mayDecide = allowed(session, "leave")
     || (allowed(session, "team") && req.employeeId !== session.employeeId && (await isInTeam(session.userId, req.employeeId)));
   if (!mayDecide) err(path, "You cannot decide this request");
-  await db.update(schema.permissionRequests)
-    .set({ status: approve ? "approved" : "rejected", decidedBy: session.userId, decidedAt: new Date(), decisionNote: note })
-    .where(and(eq(schema.permissionRequests.id, id), eq(schema.permissionRequests.status, "pending")));
+  const emails = await emailsFor(req, approve ? "approved" : "rejected", session, note);
+  const decided = await db.transaction(async (tx) => {
+    const rows = await tx.update(schema.permissionRequests)
+      .set({ status: approve ? "approved" : "rejected", decidedBy: session.userId, decidedAt: new Date(), decisionNote: note })
+      .where(and(eq(schema.permissionRequests.id, id), eq(schema.permissionRequests.status, "pending"))).returning({ id: schema.permissionRequests.id });
+    if (rows.length) await queueEmails(tx, emails);
+    return rows.length > 0;
+  });
+  if (!decided) err(path, "That request is no longer pending");
+  deliverSoon();
   await audit(approve ? "approve" : "reject", "permission", id,
     `${approve ? "Approved" : "Rejected"} permission #${id} (${req.date}, ${timeLabel(req.startTime)} to ${timeLabel(req.endTime)})`);
   revalidatePath("/leave");
@@ -107,8 +131,15 @@ export async function cancelPermission(id: number) {
   const path = admin ? "/leave" : "/me/leave";
   const mayCancel = admin ? ["pending", "approved"].includes(req.status) : own && req.status === "pending";
   if (!mayCancel) err(path, "This request cannot be cancelled");
-  await db.update(schema.permissionRequests).set({ status: "cancelled", decidedBy: session.userId, decidedAt: new Date() })
-    .where(eq(schema.permissionRequests.id, id));
+  const emails = await emailsFor(req, "cancelled", session);
+  const cancelled = await db.transaction(async (tx) => {
+    const rows = await tx.update(schema.permissionRequests).set({ status: "cancelled", decidedBy: session.userId, decidedAt: new Date() })
+      .where(and(eq(schema.permissionRequests.id, id), eq(schema.permissionRequests.status, req.status))).returning({ id: schema.permissionRequests.id });
+    if (rows.length) await queueEmails(tx, emails);
+    return rows.length > 0;
+  });
+  if (!cancelled) err(path, "This request cannot be cancelled");
+  deliverSoon();
   await audit("cancel", "permission", id, `Cancelled permission #${id} (${req.date})`);
   revalidatePath(path);
   back(path, "ok=Permission+cancelled");

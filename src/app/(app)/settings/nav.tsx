@@ -6,6 +6,7 @@ const TABS = [
   { href: "/settings/offices", label: "Offices", perm: "settings" },
   { href: "/settings/holidays", label: "Holidays and weekly off", perm: "settings" },
   { href: "/settings/leave-types", label: "Leave types", perm: "settings" },
+  { href: "/settings/emails", label: "Emails and reports", perm: "settings" },
   { href: "/settings/users", label: "Users and roles", perm: "users" },
   { href: "/settings/activity", label: "Activity log", perm: "settings" },
 ] as const;
